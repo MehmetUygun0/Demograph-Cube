@@ -1,0 +1,11 @@
+@DemographCube.Api_HostAddress = http://localhost:5208
+
+GET {{DemographCube.Api_HostAddress}}/openapi/v1.json
+Accept: application/json
+
+###
+
+GET {{DemographCube.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
