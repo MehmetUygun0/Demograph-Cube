@@ -18,6 +18,23 @@ Kurallar:
 - Sadece \`react\`, \`recharts\`, \`lucide-react\` import et (\`PieChart\` çakışmasında alias kullan). \`fetch\`/\`window\`/\`localStorage\`/\`next/image\` kullanma.
 - Stil: açık/koyu uyumlu Tailwind (\`bg-white dark:bg-[#1e1f20] border border-slate-200/80 dark:border-zinc-800 rounded-2xl p-5\`), palet \`['#4285f4','#a855f7','#10b981','#f59e0b','#ec4899','#06b6d4']\`, koyu tooltip (\`#18181b\`) ve \`#94a3b8\` eksen yazısı.`;
 
+function extractTextFromOutputArray(output: unknown[]): string {
+  const parts: string[] = [];
+  for (const item of output) {
+    if (!item || typeof item !== "object") continue;
+    const content = (item as Record<string, unknown>).content;
+    if (!Array.isArray(content)) continue;
+    for (const block of content) {
+      if (!block || typeof block !== "object") continue;
+      const text = (block as Record<string, unknown>).text;
+      if (typeof text === "string" && text.trim()) {
+        parts.push(text);
+      }
+    }
+  }
+  return parts.join("\n");
+}
+
 function extractTextFromResponsesApi(raw: unknown): {
   text: string;
   incomplete: boolean;
@@ -33,21 +50,9 @@ function extractTextFromResponsesApi(raw: unknown): {
   }
 
   if (Array.isArray(obj.output)) {
-    const parts: string[] = [];
-    for (const item of obj.output) {
-      if (!item || typeof item !== "object") continue;
-      const content = (item as Record<string, unknown>).content;
-      if (!Array.isArray(content)) continue;
-      for (const block of content) {
-        if (!block || typeof block !== "object") continue;
-        const text = (block as Record<string, unknown>).text;
-        if (typeof text === "string" && text.trim()) {
-          parts.push(text);
-        }
-      }
-    }
-    if (parts.length > 0) {
-      return { text: parts.join("\n"), incomplete };
+    const joined = extractTextFromOutputArray(obj.output);
+    if (joined) {
+      return { text: joined, incomplete };
     }
   }
 
@@ -65,51 +70,91 @@ function extractTextFromResponsesApi(raw: unknown): {
   return { text: "", incomplete };
 }
 
+function stripMarkdownCodeFence(text: string): string {
+  const startFence = text.indexOf("```");
+  if (startFence === -1) {
+    return text;
+  }
+  const firstNewline = text.indexOf("\n", startFence);
+  if (firstNewline === -1) {
+    return text;
+  }
+  const endFence = text.indexOf("```", firstNewline + 1);
+  if (endFence === -1) {
+    return text.slice(firstNewline + 1).trim();
+  }
+  return text.slice(firstNewline + 1, endFence).trim();
+}
+
+function extractCommentDirective(lines: string[], tag: string): string | null {
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("//")) continue;
+    const afterComment = trimmed.slice(2).trim();
+    if (afterComment.startsWith(tag)) {
+      return afterComment.slice(tag.length).trim();
+    }
+  }
+  return null;
+}
+
+function isCodeStartLine(trimmed: string): boolean {
+  if (trimmed.startsWith("//") && trimmed.slice(2).trimStart().startsWith("@title:")) {
+    return true;
+  }
+  return (
+    trimmed.startsWith("'use client'") ||
+    trimmed.startsWith('"use client"') ||
+    trimmed.startsWith("import ") ||
+    trimmed.startsWith("export default ")
+  );
+}
+
 function cleanGeneratedCode(rawText: string): {
   code: string;
   title: string;
   summary: string;
 } {
-  let cleaned = rawText.trim();
+  let cleaned = stripMarkdownCodeFence(rawText.trim());
+  const lines = cleaned.split(/\r?\n/);
 
-  const fenceMatch = cleaned.match(/```(?:tsx|jsx|typescript|javascript|ts|js)?\s*([\s\S]*?)```/i);
-  if (fenceMatch?.[1]) {
-    cleaned = fenceMatch[1].trim();
-  } else {
-    cleaned = cleaned
-      .replace(/^```(?:tsx|jsx|typescript|javascript|ts|js)?\s*/i, "")
-      .replace(/\s*```$/i, "")
-      .trim();
-  }
+  const title = extractCommentDirective(lines, "@title:") ?? "Veri Görünümü";
+  const summary = extractCommentDirective(lines, "@summary:") ?? "";
 
-  let title = "Veri Görünümü";
-  let summary = "";
-
-  const titleMatch = cleaned.match(/^\/\/\s*@title:\s*(.+)$/m);
-  if (titleMatch?.[1]) {
-    title = titleMatch[1].trim();
-  }
-
-  const summaryMatch = cleaned.match(/^\/\/\s*@summary:\s*(.+)$/m);
-  if (summaryMatch?.[1]) {
-    summary = summaryMatch[1].trim();
-  }
-
-  const codeStartIndex = cleaned.search(
-    /(^\/\/\s*@title:|^\s*['"]use client['"]|^\s*import\s+|^\s*export\s+default\s+)/m
-  );
-  if (codeStartIndex > 0) {
-    cleaned = cleaned.slice(codeStartIndex).trim();
+  const startLineIndex = lines.findIndex((line) => isCodeStartLine(line.trim()));
+  if (startLineIndex > 0) {
+    cleaned = lines.slice(startLineIndex).join("\n").trim();
   }
 
   return { code: cleaned, title, summary };
 }
 
+function isClientOrCssLine(trimmed: string): boolean {
+  if (
+    trimmed === "'use client'" ||
+    trimmed === "'use client';" ||
+    trimmed === '"use client"' ||
+    trimmed === '"use client";'
+  ) {
+    return true;
+  }
+  if (!trimmed.startsWith("import ")) {
+    return false;
+  }
+  return (
+    trimmed.endsWith(".css';") ||
+    trimmed.endsWith(".css'") ||
+    trimmed.endsWith('.css";') ||
+    trimmed.endsWith('.css"')
+  );
+}
+
 function validateGeneratedSyntax(rawCode: string): string | null {
   try {
     const prepared = rawCode
-      .replace(/^\s*['"]use client['"];?\s*/gm, "")
-      .replace(/^\s*import\s+['"][^'"]+\.css['"];?\s*$/gm, "");
+      .split(/\r?\n/)
+      .filter((line) => !isClientOrCssLine(line.trim()))
+      .join("\n");
     transform(prepared, {
       transforms: ["typescript", "jsx", "imports"],
       jsxRuntime: "classic",
@@ -203,19 +248,162 @@ async function callOpenAiResponses({
   };
 }
 
+function buildInstantTimeSeriesPayload(
+  timeSeriesSchema: NonNullable<ReturnType<typeof detectTimeSeriesSchema>>,
+  entityLabel: string | null,
+  prompt: string
+): VisualizeResponsePayload {
+  const title = entityLabel || "Yıllara Göre Trend";
+  const subtitle = prompt.trim().slice(0, 140) || "Zaman serisi dağılımı ve dönem özeti";
+
+  const instantCode = `'use client';
+import React from 'react';
+import TimeSeriesDashboard from '@/components/TimeSeriesDashboard';
+
+export default function GeneratedDashboard({ data }) {
+  return (
+    <TimeSeriesDashboard
+      data={data}
+      xKey={${JSON.stringify(timeSeriesSchema.xKey)}}
+      yKey={${JSON.stringify(timeSeriesSchema.yKey)}}
+      title={${JSON.stringify(title)}}
+      subtitle={${JSON.stringify(subtitle)}}
+      periodLabel={${JSON.stringify(timeSeriesSchema.periodLabel)}}
+    />
+  );
+}`;
+
+  return {
+    success: true,
+    code: instantCode,
+    title,
+    summary: subtitle,
+  };
+}
+
+function resolveRetryFixNote(incomplete: boolean, syntaxError: string | null): string | undefined {
+  if (incomplete) {
+    return "DİKKAT: Önceki çıktı token sınırında yarım kesildi! Kodu daha özlü (120-180 satır) yaz ve tüm etiketleri eksiksiz kapat.";
+  }
+  if (syntaxError) {
+    return `DİKKAT: Önceki üretimde sözdizimi hatası oluştu (${syntaxError}). Geçerli, eksiksiz TSX/JSX üret.`;
+  }
+  return undefined;
+}
+
+function buildVisualizationInput(
+  body: VisualizeRequestPayload,
+  entityLabel: string | null,
+  shape: string,
+  totalCount: number,
+  sampleCount: number,
+  sampleJsonText: string,
+  extraFixNote?: string
+): string {
+  const shapeLabel =
+    shape === "single-object"
+      ? "Tekil JSON nesnesi"
+      : `JSON listesi (toplam ${totalCount} kayıt)`;
+  const sampleHeader =
+    shape === "single-object"
+      ? "Örnek JSON (tekil):"
+      : `Örnek JSON (ilk ${sampleCount}):`;
+
+  return [
+    `Soru: ${body.prompt || "Bu JSON verisini görselleştir."}`,
+    entityLabel ? `Kaynak: ${entityLabel}` : null,
+    `Veri Şekli: ${shapeLabel}`,
+    extraFixNote || null,
+    `${sampleHeader}\n${sampleJsonText}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+interface VisualizeAiConfig {
+  apiKey: string;
+  baseUrl: string;
+  primaryModel: string;
+  fallbackModel: string;
+  reasoningEffort: string;
+  maxOutputTokens: number;
+}
+
+function readVisualizeAiConfig(): VisualizeAiConfig | null {
+  const apiKey = process.env.AI_API_KEY;
+  if (!apiKey) {
+    return null;
+  }
+  return {
+    apiKey,
+    baseUrl: process.env.AI_BASE_URL || "https://api.openai.com/v1/responses",
+    primaryModel: process.env.AI_MODEL || "gpt-5-mini",
+    fallbackModel: process.env.AI_FALLBACK_MODEL || "gpt-4.1-mini",
+    reasoningEffort: process.env.AI_REASONING_EFFORT || "minimal",
+    maxOutputTokens: Math.max(Number(process.env.AI_MAX_OUTPUT_TOKENS || "8192"), 4096),
+  };
+}
+
+async function generateDashboardWithRetry(
+  config: VisualizeAiConfig,
+  buildUserInput: (fixNote?: string) => string
+): Promise<VisualizeResponsePayload> {
+  let aiResult = await callOpenAiResponses({
+    apiKey: config.apiKey,
+    baseUrl: config.baseUrl,
+    model: config.primaryModel,
+    reasoningEffort: config.reasoningEffort,
+    maxOutputTokens: config.maxOutputTokens,
+    userInput: buildUserInput(),
+  });
+
+  let cleaned = aiResult.ok && aiResult.text.trim() ? cleanGeneratedCode(aiResult.text) : null;
+  let syntaxError = cleaned ? validateGeneratedSyntax(cleaned.code) : "Boş çıktı";
+
+  if (!aiResult.ok || aiResult.incomplete || !cleaned || syntaxError) {
+    const useFallback =
+      Boolean(config.fallbackModel) && config.fallbackModel !== config.primaryModel;
+    const retryModel = useFallback ? config.fallbackModel : config.primaryModel;
+    const retryEffort = retryModel === config.primaryModel ? config.reasoningEffort : "";
+    const fixNote = resolveRetryFixNote(aiResult.incomplete, syntaxError);
+
+    aiResult = await callOpenAiResponses({
+      apiKey: config.apiKey,
+      baseUrl: config.baseUrl,
+      model: retryModel,
+      reasoningEffort: retryEffort,
+      maxOutputTokens: Math.max(config.maxOutputTokens, 8192),
+      userInput: buildUserInput(fixNote),
+    });
+
+    if (aiResult.ok && aiResult.text.trim()) {
+      cleaned = cleanGeneratedCode(aiResult.text);
+      syntaxError = validateGeneratedSyntax(cleaned.code);
+    }
+  }
+
+  if (!aiResult.ok || !cleaned || syntaxError) {
+    return {
+      success: false,
+      code: "",
+      summary: "",
+      title: "",
+      error: aiResult.errorMessage || "Dashboard oluşturulamadı.",
+    };
+  }
+
+  return {
+    success: true,
+    code: cleaned.code,
+    title: cleaned.title,
+    summary: cleaned.summary,
+  };
+}
+
 export async function POST(request: NextRequest) {
   try {
-    const apiKey = process.env.AI_API_KEY;
-    const baseUrl = process.env.AI_BASE_URL || "https://api.openai.com/v1/responses";
-    const primaryModel = process.env.AI_MODEL || "gpt-5-mini";
-    const fallbackModel = process.env.AI_FALLBACK_MODEL || "gpt-4.1-mini";
-    const reasoningEffort = process.env.AI_REASONING_EFFORT || "minimal";
-    const maxOutputTokens = Math.max(
-      Number(process.env.AI_MAX_OUTPUT_TOKENS || "8192"),
-      4096
-    );
-
-    if (!apiKey) {
+    const config = readVisualizeAiConfig();
+    if (!config) {
       return NextResponse.json<VisualizeResponsePayload>(
         {
           success: false,
@@ -250,118 +438,32 @@ export async function POST(request: NextRequest) {
         : enforcedSample.totalCount;
     const shape = body.shape || enforcedSample.shape;
     const entityLabel = resolveEntityLabel(body.entityType);
-    const timeSeriesSchema = detectTimeSeriesSchema(
-      enforcedSample.sampleData,
-      totalCount
-    );
+    const timeSeriesSchema = detectTimeSeriesSchema(enforcedSample.sampleData, totalCount);
 
     // Zaman serisi tespit edilirse OpenAI'a hiç istek atmadan (0 token, anında) hazır şablonu döndür
     if (timeSeriesSchema) {
-      const title = entityLabel || "Yıllara Göre Trend";
-      const subtitle =
-        (body.prompt || "").trim().slice(0, 140) ||
-        "Zaman serisi dağılımı ve dönem özeti";
-
-      const instantCode = `'use client';
-import React from 'react';
-import TimeSeriesDashboard from '@/components/TimeSeriesDashboard';
-
-export default function GeneratedDashboard({ data }) {
-  return (
-    <TimeSeriesDashboard
-      data={data}
-      xKey={${JSON.stringify(timeSeriesSchema.xKey)}}
-      yKey={${JSON.stringify(timeSeriesSchema.yKey)}}
-      title={${JSON.stringify(title)}}
-      subtitle={${JSON.stringify(subtitle)}}
-      periodLabel={${JSON.stringify(timeSeriesSchema.periodLabel)}}
-    />
-  );
-}`;
-
       return NextResponse.json<VisualizeResponsePayload>(
-        {
-          success: true,
-          code: instantCode,
-          title,
-          summary: subtitle,
-        },
+        buildInstantTimeSeriesPayload(timeSeriesSchema, entityLabel, body.prompt || ""),
         { status: 200 }
       );
     }
 
     const sampleJsonText = JSON.stringify(enforcedSample.sampleData, null, 2);
-
-    const buildUserInput = (extraFixNote?: string) =>
-      [
-        `Soru: ${body.prompt || "Bu JSON verisini görselleştir."}`,
-        entityLabel ? `Kaynak: ${entityLabel}` : null,
-        `Veri Şekli: ${shape === "single-object" ? "Tekil JSON nesnesi" : `JSON listesi (toplam ${totalCount} kayıt)`}`,
-        extraFixNote || null,
-        `Örnek JSON (${shape === "single-object" ? "tekil" : `ilk ${enforcedSample.sampleCount}`}):\n${sampleJsonText}`,
-      ]
-        .filter(Boolean)
-        .join("\n\n");
-
-    let aiResult = await callOpenAiResponses({
-      apiKey,
-      baseUrl,
-      model: primaryModel,
-      reasoningEffort,
-      maxOutputTokens,
-      userInput: buildUserInput(),
-    });
-
-    let cleaned = aiResult.ok && aiResult.text.trim() ? cleanGeneratedCode(aiResult.text) : null;
-    let syntaxError = cleaned ? validateGeneratedSyntax(cleaned.code) : "Boş çıktı";
-
-    if (!aiResult.ok || aiResult.incomplete || !cleaned || syntaxError) {
-      const retryModel =
-        fallbackModel && fallbackModel !== primaryModel ? fallbackModel : primaryModel;
-
-      const fixNote = aiResult.incomplete
-        ? "DİKKAT: Önceki çıktı token sınırında yarım kesildi! Kodu daha özlü (120-180 satır) yaz ve tüm etiketleri eksiksiz kapat."
-        : syntaxError
-          ? `DİKKAT: Önceki üretimde sözdizimi hatası oluştu (${syntaxError}). Geçerli, eksiksiz TSX/JSX üret.`
-          : undefined;
-
-      aiResult = await callOpenAiResponses({
-        apiKey,
-        baseUrl,
-        model: retryModel,
-        reasoningEffort: retryModel === primaryModel ? reasoningEffort : "",
-        maxOutputTokens: Math.max(maxOutputTokens, 8192),
-        userInput: buildUserInput(fixNote),
-      });
-
-      if (aiResult.ok && aiResult.text.trim()) {
-        cleaned = cleanGeneratedCode(aiResult.text);
-        syntaxError = validateGeneratedSyntax(cleaned.code);
-      }
-    }
-
-    if (!aiResult.ok || !cleaned || syntaxError) {
-      return NextResponse.json<VisualizeResponsePayload>(
-        {
-          success: false,
-          code: "",
-          summary: "",
-          title: "",
-          error: aiResult.errorMessage || "Dashboard oluşturulamadı.",
-        },
-        { status: 502 }
-      );
-    }
-
-    return NextResponse.json<VisualizeResponsePayload>(
-      {
-        success: true,
-        code: cleaned.code,
-        title: cleaned.title,
-        summary: cleaned.summary,
-      },
-      { status: 200 }
+    const result = await generateDashboardWithRetry(config, (fixNote) =>
+      buildVisualizationInput(
+        body,
+        entityLabel,
+        shape,
+        totalCount,
+        enforcedSample.sampleCount,
+        sampleJsonText,
+        fixNote
+      )
     );
+
+    return NextResponse.json<VisualizeResponsePayload>(result, {
+      status: result.success ? 200 : 502,
+    });
   } catch (error) {
     const message =
       error instanceof Error
