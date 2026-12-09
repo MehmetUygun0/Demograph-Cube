@@ -7,7 +7,6 @@ namespace DemographCube.Api.Services;
 
 public class OpenAiResponsesClient : IOpenAiResponsesClient
 {
-    private const string DefaultBaseUrl = "https://api.openai.com/v1/responses";
     private readonly HttpClient _httpClient;
     private readonly IConfiguration _configuration;
 
@@ -27,7 +26,12 @@ public class OpenAiResponsesClient : IOpenAiResponsesClient
             throw new InvalidOperationException("AI:ApiKey is not configured.");
         }
 
-        var baseUrl = _configuration["AI:BaseUrl"] ?? DefaultBaseUrl;
+        var baseUrl = _configuration["AI:BaseUrl"];
+        if (string.IsNullOrWhiteSpace(baseUrl))
+        {
+            throw new InvalidOperationException("AI:BaseUrl is not configured.");
+        }
+
         var payload = BuildPayload(request);
 
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, baseUrl);
