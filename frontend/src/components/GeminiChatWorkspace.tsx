@@ -42,11 +42,22 @@ const ROTATING_PROMPTS = [
   "İlk çocuğunu 2000 yılında doğuran annelerin illere göre toplam çocuk ortalaması nedir?",
 ];
 
+let fallbackIdCounter = 0;
+
 function createId(): string {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return crypto.randomUUID();
+  if (typeof crypto !== "undefined") {
+    if (typeof crypto.randomUUID === "function") {
+      return crypto.randomUUID();
+    }
+    if (typeof crypto.getRandomValues === "function") {
+      const bytes = new Uint8Array(8);
+      crypto.getRandomValues(bytes);
+      const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+      return `${Date.now()}-${hex}`;
+    }
   }
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+  fallbackIdCounter += 1;
+  return `${Date.now()}-${fallbackIdCounter}`;
 }
 
 function createInitialPlaceholderSession(): ChatSession {
