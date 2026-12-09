@@ -120,7 +120,12 @@ public class MainService : IMainService
 
         // Roslyn EvaluateAsync sonundaki ';' varsa deyim (statement) olarak çalıştırır ve null döner.
         var normalizedQuery = query.Trim().TrimEnd(';');
-        var executableQuery = Regex.Replace(normalizedQuery, @"Async\(\s*\)$", "Async(_ct)");
+        var executableQuery = Regex.Replace(
+            normalizedQuery,
+            @"Async\(\s*\)$",
+            "Async(_ct)",
+            RegexOptions.None,
+            TimeSpan.FromMilliseconds(200));
         var globals = new QueryScriptGlobals(_context, cancellationToken);
 
         var cacheKey = $"roslyn_query:{executableQuery}";
