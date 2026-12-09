@@ -2,7 +2,7 @@
 {
     public sealed record FindModelResponse
     {
-        public List<EntitiesTypyes> EntityType { get; init; } = [];
+        public EntityTypes EntityType { get; init; }
         public bool Success { get; set; }
 
     }

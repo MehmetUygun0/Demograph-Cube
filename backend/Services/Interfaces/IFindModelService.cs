@@ -4,5 +4,5 @@ namespace DemographCube.Api.Services.Interfaces;
 
 public interface IFindModelService
 {
-    public Task<FindModelResponse> FindModelAsync(string promptOfUser);
+    public Task<FindModelResponse> FindModelAsync(string promptOfUser, CancellationToken cancellationToken = default);
 }
