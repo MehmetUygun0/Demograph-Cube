@@ -467,7 +467,9 @@ export default function GeminiChatWorkspace() {
       </aside>
 
       {sidebarOpen && (
-        <div
+        <button
+          type="button"
+          aria-label="Kenar çubuğunu kapat"
           onClick={() => setSidebarOpen(false)}
           className="fixed inset-0 z-20 bg-black/40 lg:hidden"
         />
