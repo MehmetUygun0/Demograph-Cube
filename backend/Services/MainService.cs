@@ -131,7 +131,7 @@ public class MainService : IMainService
                 executableQuery,
                 QueryScriptOptions,
                 typeof(QueryScriptGlobals));
-            return script.CreateDelegate();
+            return script.CreateDelegate(cancellationToken);
         })!;
 
         var result = await runner(globals, cancellationToken);
