@@ -28,6 +28,8 @@ public partial class TrCubeContext : DbContext
 
     public virtual DbSet<CubeNameTrendsByYear> CubeNameTrendsByYear { get; set; }
 
+    public virtual DbSet<CubeNameTrendsByYearCity> CubeNameTrendsByYearCity { get; set; }
+
     public virtual DbSet<CubeParentAgeByYear> CubeParentAgeByYear { get; set; }
 
     public virtual DbSet<DimCity> DimCity { get; set; }
@@ -146,6 +148,18 @@ public partial class TrCubeContext : DbContext
                 .HasNoKey()
                 .ToTable("Cube_NameTrendsByYear");
 
+            entity.Property(e => e.FirstName).HasMaxLength(100);
+            entity.Property(e => e.Gender).HasMaxLength(20);
+        });
+
+        modelBuilder.Entity<CubeNameTrendsByYearCity>(entity =>
+        {
+            entity
+                .HasNoKey()
+                .ToTable("Cube_NameTrendsByYearCity");
+
+            entity.Property(e => e.CityType).HasMaxLength(15);
+            entity.Property(e => e.CityName).HasMaxLength(155);
             entity.Property(e => e.FirstName).HasMaxLength(100);
             entity.Property(e => e.Gender).HasMaxLength(20);
         });

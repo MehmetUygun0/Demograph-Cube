@@ -1,11 +1,12 @@
+using System.Threading.RateLimiting;
 using DemographCube.Api.Data;
 using DemographCube.Api.Services;
 using DemographCube.Api.Services.Interfaces;
 using Microsoft.EntityFrameworkCore;
 
-var builder = WebApplication.CreateBuilder(args);
+LoadDotEnvIfPresent(Path.Combine(Directory.GetCurrentDirectory(), ".env"));
 
-// Add services to the container.
+var builder = WebApplication.CreateBuilder(args);
 
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
 if (string.IsNullOrWhiteSpace(connectionString))
@@ -14,14 +15,50 @@ if (string.IsNullOrWhiteSpace(connectionString))
 }
 
 builder.Services.AddDbContext<TrCubeContext>(options =>
-    options.UseSqlServer(connectionString));
+    options.UseSqlServer(connectionString, sql => sql.CommandTimeout(120))
+           .UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking));
 
+builder.Services.AddMemoryCache();
+builder.Services.AddHttpClient<IOpenAiResponsesClient, OpenAiResponsesClient>();
 builder.Services.AddScoped<IFindModelService, FindModelService>();
 builder.Services.AddScoped<IQueryAuditingService, QueryAuditingService>();
-builder.Services.AddHttpClient<IGenerateQueryWithAIService, GenerateQueryWithAIService>();
+builder.Services.AddScoped<IGenerateQueryWithAIService, GenerateQueryWithAIService>();
+builder.Services.AddScoped<IMainService, MainService>();
+
+var permitLimit = builder.Configuration.GetValue<int?>("RateLimiting:PermitLimit") ?? 20;
+var windowSeconds = builder.Configuration.GetValue<int?>("RateLimiting:WindowSeconds") ?? 60;
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        context.HttpContext.Response.ContentType = "application/json; charset=utf-8";
+        await context.HttpContext.Response.WriteAsJsonAsync(
+            new
+            {
+                success = false,
+                message = "Çok fazla istek gönderildi. Lütfen kısa bir süre sonra tekrar deneyin."
+            },
+            cancellationToken);
+    };
+
+    options.AddPolicy("prompt-policy", httpContext =>
+    {
+        var clientKey = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetFixedWindowLimiter(
+            clientKey,
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = permitLimit,
+                Window = TimeSpan.FromSeconds(windowSeconds),
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                QueueLimit = 0
+            });
+    });
+});
 
 builder.Services.AddControllers();
-// Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
 
 var frontendUrl = builder.Configuration["FRONTEND_URL"] ?? "http://localhost:3000";
@@ -38,18 +75,54 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
 }
 
-app.UseHttpsRedirection();
+var configuredUrls = Environment.GetEnvironmentVariable("ASPNETCORE_URLS") ?? string.Empty;
+var hasHttpsEndpoint = configuredUrls.Contains("https://", StringComparison.OrdinalIgnoreCase)
+    || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ASPNETCORE_HTTPS_PORT"));
+
+if (hasHttpsEndpoint)
+{
+    app.UseHttpsRedirection();
+}
 
 app.UseCors("FrontendPolicy");
-
+app.UseRateLimiter();
 app.UseAuthorization();
-
 app.MapControllers();
 
 app.Run();
+
+static void LoadDotEnvIfPresent(string envPath)
+{
+    if (!File.Exists(envPath))
+    {
+        return;
+    }
+
+    foreach (var rawLine in File.ReadAllLines(envPath))
+    {
+        var line = rawLine.Trim();
+        if (string.IsNullOrEmpty(line) || line.StartsWith('#'))
+        {
+            continue;
+        }
+
+        var separatorIndex = line.IndexOf('=');
+        if (separatorIndex <= 0)
+        {
+            continue;
+        }
+
+        var key = line[..separatorIndex].Trim();
+        var value = line[(separatorIndex + 1)..].Trim().Trim('"');
+
+        if (!string.IsNullOrEmpty(key) && string.IsNullOrEmpty(Environment.GetEnvironmentVariable(key)))
+        {
+            Environment.SetEnvironmentVariable(key, value);
+        }
+    }
+}

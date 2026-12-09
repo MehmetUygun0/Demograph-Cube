@@ -1,8 +1,29 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* AI tarafindan uretilen dinamik Next.js dashboard bileşenlerinin kullandigi ortak Tailwind siniflari */
+@source inline("grid grid-cols-1 grid-cols-2 grid-cols-3 grid-cols-4 sm:grid-cols-2 md:grid-cols-2 md:grid-cols-3 md:grid-cols-4 lg:grid-cols-2 lg:grid-cols-3 lg:grid-cols-4 col-span-1 col-span-2 lg:col-span-2");
+@source inline("flex inline-flex flex-col flex-row flex-wrap items-center items-start items-end justify-between justify-center justify-end gap-1 gap-2 gap-3 gap-4 gap-5 gap-6 space-y-1 space-y-2 space-y-3 space-y-4 space-y-5 space-y-6");
+@source inline("p-2 p-3 p-4 p-5 p-6 px-2 px-3 px-4 px-5 py-1 py-1.5 py-2 py-2.5 py-3 py-4 pl-3 pl-8 pl-9 pl-10 pr-3 mt-1 mt-2 mt-3 mt-4 mb-1 mb-2 mb-3 mb-4 ml-1 ml-2 mr-1 mr-2 mx-auto");
+@source inline("relative absolute left-3 top-2.5 top-1/2 -translate-y-1/2 w-full h-full min-w-0 min-w-max max-w-full max-w-xl table-auto rounded-md rounded-lg rounded-xl rounded-2xl rounded-3xl rounded-full overflow-x-auto overflow-hidden shadow-sm shadow-md");
+@source inline("text-xs text-sm text-base text-lg text-xl text-2xl text-3xl font-normal font-medium font-semibold font-bold tabular-nums truncate whitespace-nowrap text-left text-right text-center uppercase tracking-wider tracking-tight");
+@source inline("bg-white bg-slate-50 bg-slate-100 bg-zinc-50 bg-zinc-100 bg-zinc-800 bg-zinc-900 bg-blue-50 bg-blue-500 bg-blue-600 bg-emerald-50 bg-emerald-500 bg-amber-50 bg-amber-500 bg-rose-50 bg-rose-500 bg-pink-50 bg-pink-500 bg-purple-50 bg-purple-500 bg-violet-50 bg-violet-500 bg-indigo-50 bg-indigo-500 bg-cyan-50 bg-cyan-500");
+@source inline("bg-blue-500/10 bg-emerald-500/10 bg-purple-500/10 bg-violet-500/10 bg-pink-500/10 bg-amber-500/10 bg-rose-500/10 bg-indigo-500/10 bg-cyan-500/10");
+@source inline("dark:bg-zinc-800 dark:bg-zinc-900 dark:bg-zinc-950 dark:bg-slate-800 dark:bg-slate-900 dark:bg-gray-800 dark:bg-gray-900 dark:bg-neutral-800 dark:bg-neutral-900 dark:bg-zinc-800/50 dark:bg-zinc-800/60 dark:bg-zinc-800/80 dark:bg-zinc-900/50 dark:bg-zinc-900/60 dark:bg-zinc-900/80 dark:bg-[#1e1f20] dark:bg-[#131314] dark:bg-[#18181b] dark:bg-[#282a2c] hover:bg-slate-50 hover:bg-slate-100 dark:hover:bg-zinc-800/50 dark:hover:bg-zinc-800/40");
+@source inline("border border-b border-t border-slate-100 border-slate-200 border-slate-200/80 border-slate-300 border-zinc-200 border-zinc-700 border-zinc-800 dark:border-zinc-700 dark:border-zinc-800 dark:border-slate-700 dark:border-slate-800 divide-y divide-slate-100 divide-slate-200 dark:divide-zinc-800");
+@source inline("text-white text-slate-400 text-slate-500 text-slate-600 text-slate-700 text-slate-800 text-slate-900 text-zinc-400 text-zinc-500 text-zinc-600 text-zinc-700 text-zinc-900");
+@source inline("dark:text-white dark:text-zinc-100 dark:text-zinc-200 dark:text-zinc-300 dark:text-zinc-400 dark:text-zinc-500 dark:text-slate-100 dark:text-slate-200 dark:text-slate-300 dark:text-slate-400");
+@source inline("text-blue-500 text-blue-600 dark:text-blue-400 text-emerald-500 text-emerald-600 dark:text-emerald-400 text-rose-500 text-rose-600 dark:text-rose-400 text-pink-500 text-pink-600 dark:text-pink-400 text-amber-500 text-amber-600 dark:text-amber-400 text-purple-500 text-purple-600 dark:text-purple-400 text-violet-500 text-violet-600 dark:text-violet-400 text-indigo-500 text-indigo-600 dark:text-indigo-400 text-cyan-500 dark:text-cyan-400");
+
 :root {
   --background: #ffffff;
-  --foreground: #171717;
+  --foreground: #1f1f1f;
+}
+
+.dark {
+  --background: #131314;
+  --foreground: #e3e3e3;
 }
 
 @theme inline {
@@ -12,15 +33,142 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
+html,
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.gemini-gradient-text {
+  background: linear-gradient(90deg, #4285f4 0%, #9b72cb 50%, #d96570 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.gemini-sparkle-bg {
+  background: linear-gradient(135deg, #4285f4 0%, #9b72cb 55%, #d96570 100%);
+}
+
+@keyframes prompt-slide-up {
+  0% {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-prompt-slide-up {
+  animation: prompt-slide-up 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Koyu temada AI tarafindan uretilen bilesenlerde beyaz/acik arkaplan + acik yazi kontrast sorununu tamamen onler */
+.dark .dc-live-dashboard :where(
+  [class*="bg-white"],
+  [class*="bg-slate-50"],
+  [class*="bg-zinc-50"],
+  [class*="bg-gray-50"],
+  [class*="bg-neutral-50"],
+  [class*="bg-[#fff"],
+  [class*="bg-[#FFF"],
+  [class*="bg-[#f8"],
+  [class*="bg-[#f9"]
+) {
+  background-color: #1e1f20 !important;
+  border-color: #2e3033 !important;
+}
+
+.dark .dc-live-dashboard :where(
+  [class*="bg-slate-100"],
+  [class*="bg-zinc-100"],
+  [class*="bg-gray-100"],
+  [class*="bg-neutral-100"],
+  [class*="bg-blue-50"],
+  [class*="bg-emerald-50"],
+  [class*="bg-amber-50"],
+  [class*="bg-rose-50"],
+  [class*="bg-purple-50"],
+  [class*="bg-indigo-50"],
+  [class*="bg-cyan-50"]
+) {
+  background-color: #26282b !important;
+  border-color: #36393d !important;
+}
+
+.dark .dc-live-dashboard :where(input, select, textarea) {
+  background-color: #131314 !important;
+  color: #f4f4f5 !important;
+  border-color: #3f3f46 !important;
+}
+
+.dark .dc-live-dashboard :where(input, textarea)::placeholder {
+  color: #a1a1aa !important;
+}
+
+.dark .dc-live-dashboard button:where(
+  [class*="bg-white"],
+  [class*="bg-slate-50"],
+  [class*="bg-slate-100"],
+  [class*="bg-zinc-50"],
+  [class*="bg-zinc-100"],
+  [class*="bg-gray-50"],
+  [class*="bg-gray-100"]
+) {
+  background-color: #26282b !important;
+  color: #e4e4e7 !important;
+  border-color: #3f3f46 !important;
+}
+
+.dark .dc-live-dashboard button:where(
+  [class*="bg-white"],
+  [class*="bg-slate-50"],
+  [class*="bg-slate-100"],
+  [class*="bg-zinc-50"],
+  [class*="bg-zinc-100"],
+  [class*="bg-gray-50"],
+  [class*="bg-gray-100"]
+):hover {
+  background-color: #323539 !important;
+}
+
+@keyframes status-slide-down {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-status-slide-down {
+  animation: status-slide-down 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Ince modern kaydirma cubugu */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 9999px;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(113, 113, 122, 0.4);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.55);
 }
