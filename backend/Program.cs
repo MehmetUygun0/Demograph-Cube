@@ -61,7 +61,11 @@ builder.Services.AddRateLimiter(options =>
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
-var frontendUrl = builder.Configuration["FRONTEND_URL"] ?? "http://localhost:3000";
+var frontendUrl = builder.Configuration["FRONTEND_URL"];
+if (string.IsNullOrWhiteSpace(frontendUrl))
+{
+    throw new InvalidOperationException("FRONTEND_URL is not configured.");
+}
 
 builder.Services.AddCors(options =>
 {
@@ -94,7 +98,7 @@ app.UseRateLimiter();
 app.UseAuthorization();
 app.MapControllers();
 
-app.Run();
+await app.RunAsync();
 
 static void LoadDotEnvIfPresent(string envPath)
 {
