@@ -56,11 +56,12 @@ export default function TrendComposedChart({
   height = 320,
 }: TrendComposedChartProps) {
   const { chartRows, average } = useMemo(() => {
-    const rawList = Array.isArray(data)
-      ? data
-      : data && typeof data === "object"
-        ? [data]
-        : [];
+    let rawList: unknown[] = [];
+    if (Array.isArray(data)) {
+      rawList = data;
+    } else if (data && typeof data === "object") {
+      rawList = [data];
+    }
 
     const normalized = rawList
       .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))

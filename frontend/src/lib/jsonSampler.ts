@@ -4,6 +4,49 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function extractArraySample(rawData: unknown[]): ExtractedSampleInfo {
+  const totalCount = rawData.length;
+  if (totalCount === 0) {
+    return {
+      sampleData: [],
+      shape: "empty",
+      isArray: true,
+      totalCount: 0,
+      sampleCount: 0,
+      fields: [],
+    };
+  }
+
+  const firstTwo = rawData.slice(0, 2);
+  const objectItems = firstTwo.filter(isPlainObject);
+  if (objectItems.length === 0) {
+    return {
+      sampleData: firstTwo,
+      shape: "array-of-primitives",
+      isArray: true,
+      totalCount,
+      sampleCount: firstTwo.length,
+      fields: [],
+    };
+  }
+
+  const fieldSet = new Set<string>();
+  for (const item of objectItems) {
+    for (const key of Object.keys(item)) {
+      fieldSet.add(key);
+    }
+  }
+
+  return {
+    sampleData: firstTwo,
+    shape: "array-of-objects",
+    isArray: true,
+    totalCount,
+    sampleCount: firstTwo.length,
+    fields: Array.from(fieldSet),
+  };
+}
+
 /**
  * Gelen JSON verisinden (dizi veya tekil nesne) AI'a gönderilecek
  * en fazla ilk 2 örneği ve alan listesini çıkarır.
@@ -21,48 +64,7 @@ export function extractJsonSample(rawData: unknown): ExtractedSampleInfo {
   }
 
   if (Array.isArray(rawData)) {
-    const totalCount = rawData.length;
-    if (totalCount === 0) {
-      return {
-        sampleData: [],
-        shape: "empty",
-        isArray: true,
-        totalCount: 0,
-        sampleCount: 0,
-        fields: [],
-      };
-    }
-
-    const firstTwo = rawData.slice(0, 2);
-    const hasObject = firstTwo.some((item) => isPlainObject(item));
-
-    if (hasObject) {
-      const fieldSet = new Set<string>();
-      for (const item of firstTwo) {
-        if (isPlainObject(item)) {
-          for (const key of Object.keys(item)) {
-            fieldSet.add(key);
-          }
-        }
-      }
-      return {
-        sampleData: firstTwo,
-        shape: "array-of-objects",
-        isArray: true,
-        totalCount,
-        sampleCount: firstTwo.length,
-        fields: Array.from(fieldSet),
-      };
-    }
-
-    return {
-      sampleData: firstTwo,
-      shape: "array-of-primitives",
-      isArray: true,
-      totalCount,
-      sampleCount: firstTwo.length,
-      fields: [],
-    };
+    return extractArraySample(rawData);
   }
 
   if (isPlainObject(rawData)) {
