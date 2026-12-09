@@ -5,7 +5,16 @@ Accept: application/json
 
 ###
 
-GET {{DemographCube.Api_HostAddress}}/weatherforecast/
+GET {{DemographCube.Api_HostAddress}}/api/test
 Accept: application/json
+
+###
+
+POST {{DemographCube.Api_HostAddress}}/api/prompt
+Content-Type: application/json
+
+{
+  "prompt": "Ankara'da ikamet edenlerin sayıca kaçı ve yüzde kaçı Ankara kütüğüne, kaçı ve yüzde kaçı diğer illerin kütüğüne kayıtlı?"
+}
 
 ###
