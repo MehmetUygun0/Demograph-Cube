@@ -8,9 +8,15 @@ services:
       - "5208:8080"
     env_file:
       - ./backend/.env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       - ASPNETCORE_ENVIRONMENT=Development
       - ASPNETCORE_URLS=http://+:8080
+      # Local MSSQL bağlantısı:
+      # Docker container içinden host makinedeki SQL Server'a erişmek için `host.docker.internal,1433` kullanılır.
+      # Kendi SQL Server kullanıcı adı/şifrenizi aşağıdan (veya kök .env içinden DOCKER_DB_CONNECTION ile) güncelleyebilirsiniz:
+      - ConnectionStrings__DefaultConnection=${DOCKER_DB_CONNECTION:-Server=host.docker.internal,1433;Database=TrCube;User Id=sa;Password=CHANGE_ME;TrustServerCertificate=True;}
     restart: unless-stopped
 
   frontend:
@@ -24,6 +30,9 @@ services:
       - "3000:3000"
     env_file:
       - ./frontend/.env.local
+    environment:
+      - BACKEND_API_URL=http://backend:8080
+      - NEXT_PUBLIC_API_URL=http://localhost:5208
     depends_on:
       - backend
     restart: unless-stopped

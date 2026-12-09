@@ -1,5 +1,7 @@
 bin/
 obj/
+publish/
+.vs/
 .env
 .env.local
 .git/
