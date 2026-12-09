@@ -62,8 +62,10 @@ body {
   }
 }
 
-.animate-prompt-slide-up {
-  animation: prompt-slide-up 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+@media (prefers-reduced-motion: no-preference) {
+  .animate-prompt-slide-up {
+    animation: prompt-slide-up 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
 }
 
 /* Koyu temada AI tarafindan uretilen bilesenlerde beyaz/acik arkaplan + acik yazi kontrast sorununu tamamen onler */
@@ -146,8 +148,10 @@ body {
   }
 }
 
-.animate-status-slide-down {
-  animation: status-slide-down 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+@media (prefers-reduced-motion: no-preference) {
+  .animate-status-slide-down {
+    animation: status-slide-down 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
 }
 
 /* Ince modern kaydirma cubugu */
