@@ -11,6 +11,8 @@ namespace DemographCube.Api.Controllers;
 [EnableRateLimiting("prompt-policy")]
 public class PromptController : ControllerBase
 {
+    private const string SseResultEvent = "result";
+    private const string SseStatusEvent = "status";
     private static readonly JsonSerializerOptions SseJsonOptions = new(JsonSerializerDefaults.Web);
     private readonly IMainService _mainService;
 
@@ -70,7 +72,7 @@ public class PromptController : ControllerBase
         var validationError = ValidatePrompt(request?.Prompt);
         if (validationError is not null)
         {
-            await SendEventAsync("result", new PromptResponse { Success = false, Message = validationError });
+            await SendEventAsync(SseResultEvent, new PromptResponse { Success = false, Message = validationError });
             return;
         }
 
@@ -78,20 +80,20 @@ public class PromptController : ControllerBase
         var result = await _mainService.ProcessPromptAsync(
             trimmedPrompt,
             cancellationToken,
-            (step, message) => SendEventAsync("status", new { step, message }));
+            (step, message) => SendEventAsync(SseStatusEvent, new { step, message }));
 
         if (!result.Success || string.IsNullOrWhiteSpace(result.GeneratedQuery))
         {
-            await SendEventAsync("result", result);
+            await SendEventAsync(SseResultEvent, result);
             return;
         }
 
-        await SendEventAsync("status", new { step = "running_query", message = "Veritabanı sorgusu çalıştırılıyor..." });
+        await SendEventAsync(SseStatusEvent, new { step = "running_query", message = "Veritabanı sorgusu çalıştırılıyor..." });
 
         try
         {
             var data = await _mainService.RunTheQueryAsync<object>(result.GeneratedQuery, cancellationToken);
-            await SendEventAsync("result", result with { Data = data });
+            await SendEventAsync(SseResultEvent, result with { Data = data });
         }
         catch (OperationCanceledException)
         {
@@ -99,7 +101,7 @@ public class PromptController : ControllerBase
         }
         catch
         {
-            await SendEventAsync("result", result with
+            await SendEventAsync(SseResultEvent, result with
             {
                 Success = false,
                 Message = "SQL sorgusu üretilemedi veya çalıştırılamadı."

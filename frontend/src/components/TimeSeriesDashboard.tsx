@@ -125,11 +125,12 @@ export default function TimeSeriesDashboard({
   periodLabel = "Toplam yıl",
 }: TimeSeriesDashboardProps) {
   const rows = useMemo<Record<string, unknown>[]>(() => {
-    const list = Array.isArray(data)
-      ? data
-      : data && typeof data === "object"
-        ? [data]
-        : [];
+    let list: unknown[] = [];
+    if (Array.isArray(data)) {
+      list = data;
+    } else if (data && typeof data === "object") {
+      list = [data];
+    }
     return list.filter((item): item is Record<string, unknown> =>
       Boolean(item && typeof item === "object")
     );
@@ -410,21 +411,31 @@ export default function TimeSeriesDashboard({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/70">
-              {filteredRows.slice(0, 150).map((row, idx) => (
-                <tr
-                  key={idx}
-                  className="transition-colors hover:bg-slate-50/80 dark:hover:bg-zinc-800/40"
-                >
-                  {columns.map((col) => (
-                    <td
-                      key={col}
-                      className="whitespace-nowrap px-3 py-2 tabular-nums text-slate-700 dark:text-zinc-300"
+              {(() => {
+                const seenKeys = new Map<string, number>();
+                return filteredRows.slice(0, 150).map((row) => {
+                  const baseKey =
+                    columns.map((col) => `${col}:${String(row[col] ?? "")}`).join("|") || "row";
+                  const count = (seenKeys.get(baseKey) ?? 0) + 1;
+                  seenKeys.set(baseKey, count);
+                  const rowKey = count === 1 ? baseKey : `${baseKey}#${count}`;
+                  return (
+                    <tr
+                      key={rowKey}
+                      className="transition-colors hover:bg-slate-50/80 dark:hover:bg-zinc-800/40"
                     >
-                      {formatCell(row[col], col)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
+                      {columns.map((col) => (
+                        <td
+                          key={col}
+                          className="whitespace-nowrap px-3 py-2 tabular-nums text-slate-700 dark:text-zinc-300"
+                        >
+                          {formatCell(row[col], col)}
+                        </td>
+                      ))}
+                    </tr>
+                  );
+                });
+              })()}
             </tbody>
           </table>
         </div>

@@ -105,20 +105,54 @@ function sandboxRequire(moduleName: string): unknown {
   );
 }
 
-function preprocessCode(rawCode: string): string {
-  let code = rawCode.trim();
-
-  // Markdown fence kaldıysa temizle
-  const fenceMatch = code.match(/```(?:tsx|jsx|typescript|javascript|ts|js)?\s*([\s\S]*?)```/i);
-  if (fenceMatch?.[1]) {
-    code = fenceMatch[1].trim();
+function unwrapMarkdownFence(code: string): string {
+  const startFence = code.indexOf("```");
+  if (startFence === -1) {
+    return code;
   }
+  const firstNewline = code.indexOf("\n", startFence);
+  if (firstNewline === -1) {
+    return code;
+  }
+  const endFence = code.indexOf("```", firstNewline + 1);
+  if (endFence === -1) {
+    return code.slice(firstNewline + 1).trim();
+  }
+  return code.slice(firstNewline + 1, endFence).trim();
+}
 
-  // 'use client' direktifini kaldır
-  code = code.replace(/^\s*['"]use client['"];?\s*/gm, "");
+function isClientDirectiveLine(trimmedLine: string): boolean {
+  return (
+    trimmedLine === "'use client'" ||
+    trimmedLine === "'use client';" ||
+    trimmedLine === '"use client"' ||
+    trimmedLine === '"use client";'
+  );
+}
 
-  // Olası CSS importlarını temizle
-  code = code.replace(/^\s*import\s+['"][^'"]+\.css['"];?\s*$/gm, "");
+function isCssImportLine(trimmedLine: string): boolean {
+  if (!trimmedLine.startsWith("import ")) {
+    return false;
+  }
+  return (
+    trimmedLine.endsWith(".css';") ||
+    trimmedLine.endsWith(".css'") ||
+    trimmedLine.endsWith('.css";') ||
+    trimmedLine.endsWith('.css"')
+  );
+}
+
+function preprocessCode(rawCode: string): string {
+  let code = unwrapMarkdownFence(rawCode.trim());
+
+  code = code
+    .split(/\r?\n/)
+    .filter((line) => {
+      const trimmed = line.trim();
+      return !isClientDirectiveLine(trimmed) && !isCssImportLine(trimmed);
+    })
+    .join("\n")
+    .trim();
 
   // export default yoksa ilk React bileşen fonksiyonunu otomatik export default yap
   const hasExport =

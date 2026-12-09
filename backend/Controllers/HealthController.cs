@@ -33,11 +33,11 @@ public class HealthController : ControllerBase
         }
 
         var aiConfigured = !string.IsNullOrWhiteSpace(_configuration["AI:ApiKey"]);
-        var status = !databaseConnected
-            ? "Unhealthy"
-            : aiConfigured
-                ? "Healthy"
-                : "Degraded";
+        var status = "Unhealthy";
+        if (databaseConnected)
+        {
+            status = aiConfigured ? "Healthy" : "Degraded";
+        }
 
         var payload = new
         {

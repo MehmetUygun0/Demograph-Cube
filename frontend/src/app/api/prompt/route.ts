@@ -3,12 +3,20 @@ import https from "node:https";
 import { NextRequest, NextResponse } from "next/server";
 import type { BackendPromptResponse } from "@/types/chat";
 
+function trimTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === "/") {
+    end -= 1;
+  }
+  return value.slice(0, end);
+}
+
 function getBackendBaseUrl(): string {
   const configured =
     process.env.BACKEND_API_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
     "http://localhost:5208";
-  return configured.replace(/\/+$/, "");
+  return trimTrailingSlashes(configured);
 }
 
 function isLocalhostUrl(url: URL): boolean {
@@ -89,6 +97,51 @@ function postJsonWithDevLocalTls(
   });
 }
 
+function pickBooleanField(
+  obj: Record<string, unknown>,
+  lowerKey: string,
+  pascalKey: string,
+  fallback: boolean
+): boolean {
+  if (typeof obj[lowerKey] === "boolean") return obj[lowerKey];
+  if (typeof obj[pascalKey] === "boolean") return obj[pascalKey];
+  return fallback;
+}
+
+function pickStringField(
+  obj: Record<string, unknown>,
+  lowerKey: string,
+  pascalKey: string
+): string | null {
+  if (typeof obj[lowerKey] === "string") return obj[lowerKey];
+  if (typeof obj[pascalKey] === "string") return obj[pascalKey];
+  return null;
+}
+
+function pickDataField(obj: Record<string, unknown>): unknown {
+  if ("data" in obj) return obj.data;
+  if ("Data" in obj) return obj.Data;
+  return null;
+}
+
+function isPromptResponseShape(obj: Record<string, unknown>): boolean {
+  return (
+    "success" in obj ||
+    "Success" in obj ||
+    "data" in obj ||
+    "Data" in obj ||
+    "generatedQuery" in obj ||
+    "GeneratedQuery" in obj
+  );
+}
+
+function extractPromptInput(body: { prompt?: unknown; Prompt?: unknown } | null): string {
+  if (!body) return "";
+  if (typeof body.prompt === "string") return body.prompt.trim();
+  if (typeof body.Prompt === "string") return body.Prompt.trim();
+  return "";
+}
+
 function normalizeBackendPayload(raw: unknown): BackendPromptResponse {
   if (raw === null || raw === undefined) {
     return {
@@ -99,73 +152,29 @@ function normalizeBackendPayload(raw: unknown): BackendPromptResponse {
   }
 
   if (Array.isArray(raw)) {
-    return {
-      success: true,
-      message: "",
-      data: raw,
-    };
+    return { success: true, message: "", data: raw };
   }
 
-  if (typeof raw === "object") {
-    const obj = raw as Record<string, unknown>;
-    const hasPromptResponseShape =
-      "success" in obj ||
-      "Success" in obj ||
-      "data" in obj ||
-      "Data" in obj ||
-      "generatedQuery" in obj ||
-      "GeneratedQuery" in obj;
-
-    if (hasPromptResponseShape) {
-      const successVal =
-        typeof obj.success === "boolean"
-          ? obj.success
-          : typeof obj.Success === "boolean"
-            ? obj.Success
-            : true;
-
-      const messageVal =
-        typeof obj.message === "string"
-          ? obj.message
-          : typeof obj.Message === "string"
-            ? obj.Message
-            : "";
-
-      const entityTypeVal =
-        (obj.entityType as string | number | null | undefined) ??
-        (obj.EntityType as string | number | null | undefined) ??
-        null;
-
-      const generatedQueryVal =
-        typeof obj.generatedQuery === "string"
-          ? obj.generatedQuery
-          : typeof obj.GeneratedQuery === "string"
-            ? obj.GeneratedQuery
-            : null;
-
-      const dataVal = "data" in obj ? obj.data : "Data" in obj ? obj.Data : null;
-
-      return {
-        success: successVal,
-        message: messageVal,
-        entityType: entityTypeVal,
-        generatedQuery: generatedQueryVal,
-        data: dataVal,
-      };
-    }
-
-    // Doğrudan tekil JSON nesnesi döndüyse
-    return {
-      success: true,
-      message: "",
-      data: obj,
-    };
+  if (typeof raw !== "object") {
+    return { success: true, message: "", data: raw };
   }
+
+  const obj = raw as Record<string, unknown>;
+  if (!isPromptResponseShape(obj)) {
+    return { success: true, message: "", data: obj };
+  }
+
+  const entityTypeVal =
+    (obj.entityType as string | number | null | undefined) ??
+    (obj.EntityType as string | number | null | undefined) ??
+    null;
 
   return {
-    success: true,
-    message: "",
-    data: raw,
+    success: pickBooleanField(obj, "success", "Success", true),
+    message: pickStringField(obj, "message", "Message") ?? "",
+    entityType: entityTypeVal,
+    generatedQuery: pickStringField(obj, "generatedQuery", "GeneratedQuery"),
+    data: pickDataField(obj),
   };
 }
 
@@ -176,14 +185,7 @@ export async function POST(request: NextRequest) {
       Prompt?: unknown;
     } | null;
 
-    const rawPrompt =
-      typeof body?.prompt === "string"
-        ? body.prompt
-        : typeof body?.Prompt === "string"
-          ? body.Prompt
-          : "";
-
-    const prompt = rawPrompt.trim();
+    const prompt = extractPromptInput(body);
     if (!prompt) {
       return NextResponse.json(
         {

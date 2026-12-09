@@ -2,12 +2,20 @@ import http from "node:http";
 import https from "node:https";
 import { NextRequest } from "next/server";
 
+function trimTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === "/") {
+    end -= 1;
+  }
+  return value.slice(0, end);
+}
+
 function getBackendBaseUrl(): string {
   const configured =
     process.env.BACKEND_API_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
     "http://localhost:5208";
-  return configured.replace(/\/+$/, "");
+  return trimTrailingSlashes(configured);
 }
 
 function isLocalhostUrl(url: URL): boolean {
@@ -84,20 +92,20 @@ function allowLocalSelfSigned(url: URL): boolean {
   return isLocalhostUrl(url);
 }
 
+function extractPromptInput(body: { prompt?: unknown; Prompt?: unknown } | null): string {
+  if (!body) return "";
+  if (typeof body.prompt === "string") return body.prompt.trim();
+  if (typeof body.Prompt === "string") return body.Prompt.trim();
+  return "";
+}
+
 export async function POST(request: NextRequest) {
   const body = (await request.json().catch(() => null)) as {
     prompt?: unknown;
     Prompt?: unknown;
   } | null;
 
-  const rawPrompt =
-    typeof body?.prompt === "string"
-      ? body.prompt
-      : typeof body?.Prompt === "string"
-        ? body.Prompt
-        : "";
-
-  const prompt = rawPrompt.trim();
+  const prompt = extractPromptInput(body);
   if (!prompt) {
     return new Response(
       `event: result\ndata: ${JSON.stringify({ success: false, message: "Prompt boş olamaz." })}\n\n`,

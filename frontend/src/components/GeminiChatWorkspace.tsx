@@ -42,11 +42,22 @@ const ROTATING_PROMPTS = [
   "İlk çocuğunu 2000 yılında doğuran annelerin illere göre toplam çocuk ortalaması nedir?",
 ];
 
+let fallbackIdCounter = 0;
+
 function createId(): string {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return crypto.randomUUID();
+  if (typeof crypto !== "undefined") {
+    if (typeof crypto.randomUUID === "function") {
+      return crypto.randomUUID();
+    }
+    if (typeof crypto.getRandomValues === "function") {
+      const bytes = new Uint8Array(8);
+      crypto.getRandomValues(bytes);
+      const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+      return `${Date.now()}-${hex}`;
+    }
   }
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+  fallbackIdCounter += 1;
+  return `${Date.now()}-${fallbackIdCounter}`;
 }
 
 function createInitialPlaceholderSession(): ChatSession {
@@ -65,6 +76,65 @@ function createEmptySession(): ChatSession {
     updatedAt: new Date().toISOString(),
     messages: [],
   };
+}
+
+function parseSseEventBlock(rawEvent: string): { eventName: string; dataLine: string } {
+  let eventName = "message";
+  let dataLine = "";
+  for (const line of rawEvent.split("\n")) {
+    if (line.startsWith("event:")) {
+      eventName = line.slice(6).trim();
+    } else if (line.startsWith("data:")) {
+      dataLine += line.slice(5).trim();
+    }
+  }
+  return { eventName, dataLine };
+}
+
+async function consumePromptStream(
+  promptText: string,
+  onStatus: (message: string) => void
+): Promise<BackendPromptResponse> {
+  const promptApiRes = await fetch("/api/prompt/stream", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ prompt: promptText }),
+  });
+
+  if (!promptApiRes.body) {
+    throw new Error(`İstek başarısız oldu (HTTP ${promptApiRes.status}).`);
+  }
+
+  const reader = promptApiRes.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let backendRes: BackendPromptResponse | null = null;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+
+    buffer += decoder.decode(value, { stream: true });
+    const events = buffer.split("\n\n");
+    buffer = events.pop() ?? "";
+
+    for (const rawEvent of events) {
+      const { eventName, dataLine } = parseSseEventBlock(rawEvent);
+      if (!dataLine) continue;
+      const parsed = JSON.parse(dataLine);
+
+      if (eventName === "status" && typeof parsed?.message === "string") {
+        onStatus(parsed.message);
+      } else if (eventName === "result") {
+        backendRes = parsed as BackendPromptResponse;
+      }
+    }
+  }
+
+  if (!backendRes) {
+    throw new Error("Sunucudan sonuç alınamadı.");
+  }
+  return backendRes;
 }
 
 export default function GeminiChatWorkspace() {
@@ -257,57 +327,11 @@ export default function GeminiChatWorkspace() {
 
       try {
         // 1. Backend SSE (/api/prompt/stream) üzerinden adım adım durum + sonucu al
-        const promptApiRes = await fetch("/api/prompt/stream", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt: trimmedPrompt }),
+        const backendRes = await consumePromptStream(trimmedPrompt, (statusMessage) => {
+          updateAssistantMessage(currentSessionId, assistantMsgId, {
+            statusText: statusMessage,
+          });
         });
-
-        if (!promptApiRes.body) {
-          throw new Error(`İstek başarısız oldu (HTTP ${promptApiRes.status}).`);
-        }
-
-        const reader = promptApiRes.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-        let backendRes: BackendPromptResponse | null = null;
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-
-          buffer += decoder.decode(value, { stream: true });
-          const events = buffer.split("\n\n");
-          buffer = events.pop() ?? "";
-
-          for (const rawEvent of events) {
-            let eventName = "message";
-            let dataLine = "";
-
-            for (const line of rawEvent.split("\n")) {
-              if (line.startsWith("event:")) {
-                eventName = line.slice(6).trim();
-              } else if (line.startsWith("data:")) {
-                dataLine += line.slice(5).trim();
-              }
-            }
-
-            if (!dataLine) continue;
-            const parsed = JSON.parse(dataLine);
-
-            if (eventName === "status" && typeof parsed?.message === "string") {
-              updateAssistantMessage(currentSessionId, assistantMsgId, {
-                statusText: parsed.message,
-              });
-            } else if (eventName === "result") {
-              backendRes = parsed as BackendPromptResponse;
-            }
-          }
-        }
-
-        if (!backendRes) {
-          throw new Error("Sunucudan sonuç alınamadı.");
-        }
 
         if (!backendRes.success) {
           updateAssistantMessage(currentSessionId, assistantMsgId, {
@@ -435,22 +459,20 @@ export default function GeminiChatWorkspace() {
               return (
                 <div
                   key={session.id}
-                  onClick={() => setActiveSessionId(session.id)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") setActiveSessionId(session.id);
-                  }}
-                  className={`group flex cursor-pointer items-center justify-between gap-2 rounded-full px-3.5 py-2 text-xs transition ${
+                  className={`group flex items-center justify-between gap-2 rounded-full px-3.5 py-2 text-xs transition ${
                     isActive
                       ? "bg-[#d3e3fd] font-medium text-blue-950 dark:bg-[#004a77]/60 dark:text-blue-100"
                       : "text-slate-700 hover:bg-slate-200/70 dark:text-zinc-300 dark:hover:bg-zinc-800/70"
                   }`}
                 >
-                  <div className="flex min-w-0 items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setActiveSessionId(session.id)}
+                    className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                  >
                     <MessageSquare className="h-3.5 w-3.5 shrink-0 opacity-75" />
                     <span className="truncate">{session.title}</span>
-                  </div>
+                  </button>
                   <button
                     type="button"
                     onClick={(e) => handleDeleteSession(session.id, e)}
@@ -467,7 +489,9 @@ export default function GeminiChatWorkspace() {
       </aside>
 
       {sidebarOpen && (
-        <div
+        <button
+          type="button"
+          aria-label="Kenar çubuğunu kapat"
           onClick={() => setSidebarOpen(false)}
           className="fixed inset-0 z-20 bg-black/40 lg:hidden"
         />
@@ -596,7 +620,7 @@ export default function GeminiChatWorkspace() {
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault();
-                    handleSubmit();
+                    void handleSubmit();
                   }
                 }}
                 placeholder="Demograph Cube'a sorun..."
