@@ -1,3 +1,5 @@
+export type EntityTypeIdentifier = string | number | null;
+
 export interface PromptRequestPayload {
   prompt: string;
 }
@@ -5,7 +7,7 @@ export interface PromptRequestPayload {
 export interface BackendPromptResponse {
   success: boolean;
   message: string;
-  entityType?: string | number | null;
+  entityType?: EntityTypeIdentifier;
   generatedQuery?: string | null;
   data?: unknown;
 }
@@ -33,7 +35,7 @@ export interface VisualizeRequestPayload {
   isArray: boolean;
   totalCount: number;
   fields?: string[];
-  entityType?: string | number | null;
+  entityType?: EntityTypeIdentifier;
 }
 
 export interface VisualizeResponsePayload {
@@ -89,7 +91,7 @@ export const ENTITY_TYPE_LABELS: Record<number, { name: string; tr: string }> = 
   16: { name: "CubeNameTrendsByYearCity", tr: "İl ve Yıllara Göre İsim Trendleri" },
 };
 
-export function resolveEntityLabel(entityType?: string | number | null): string | null {
+export function resolveEntityLabel(entityType?: EntityTypeIdentifier): string | null {
   if (entityType === null || entityType === undefined || entityType === "") {
     return null;
   }

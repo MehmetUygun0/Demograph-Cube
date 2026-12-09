@@ -104,6 +104,22 @@ function formatNumberTr(value: number, key: string): string {
   });
 }
 
+function toSafeString(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") {
+    return String(value);
+  }
+  if (typeof value === "object") {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return "";
+    }
+  }
+  return "";
+}
+
 function formatCell(value: unknown, key: string): string {
   if (value === null || value === undefined) return "—";
   if (typeof value === "number") {
@@ -113,7 +129,7 @@ function formatCell(value: unknown, key: string): string {
     return formatNumberTr(value, key);
   }
   if (typeof value === "boolean") return value ? "Evet" : "Hayır";
-  return String(value);
+  return toSafeString(value);
 }
 
 export default function TimeSeriesDashboard({
@@ -123,7 +139,7 @@ export default function TimeSeriesDashboard({
   title = "Yıllara Göre Trend",
   subtitle,
   periodLabel = "Toplam yıl",
-}: TimeSeriesDashboardProps) {
+}: Readonly<TimeSeriesDashboardProps>) {
   const rows = useMemo<Record<string, unknown>[]>(() => {
     let list: unknown[] = [];
     if (Array.isArray(data)) {
@@ -172,7 +188,7 @@ export default function TimeSeriesDashboard({
 
     for (const row of rows) {
       const rawX = row[xKey];
-      const keyStr = String(rawX ?? "");
+      const keyStr = toSafeString(rawX);
       const val = Number(row[activeMetric] ?? 0);
       if (!Number.isFinite(val)) continue;
 
@@ -192,7 +208,7 @@ export default function TimeSeriesDashboard({
 
     // Sayısal yıllarsa kronolojik sırala
     const allNumericX = result.every(
-      (item) => typeof item[xKey] === "number" || /^\d{4}$/.test(String(item[xKey] ?? ""))
+      (item) => typeof item[xKey] === "number" || /^\d{4}$/.test(toSafeString(item[xKey]))
     );
     if (allNumericX) {
       result.sort((a, b) => Number(a[xKey]) - Number(b[xKey]));
@@ -415,7 +431,7 @@ export default function TimeSeriesDashboard({
                 const seenKeys = new Map<string, number>();
                 return filteredRows.slice(0, 150).map((row) => {
                   const baseKey =
-                    columns.map((col) => `${col}:${String(row[col] ?? "")}`).join("|") || "row";
+                    columns.map((col) => `${col}:${toSafeString(row[col])}`).join("|") || "row";
                   const count = (seenKeys.get(baseKey) ?? 0) + 1;
                   seenKeys.set(baseKey, count);
                   const rowKey = count === 1 ? baseKey : `${baseKey}#${count}`;
