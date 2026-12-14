@@ -1,5 +1,12 @@
 # Demograph Cube
 
+[![.NET 11](https://img.shields.io/badge/.NET-11-512BD4?style=flat-square&logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
+[![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?style=flat-square&logo=nextdotjs&logoColor=white)](https://nextjs.org/)
+[![React 19](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white)](docker-compose.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/MehmetUygun0/Demograph-Cube/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=CI)](https://github.com/MehmetUygun0/Demograph-Cube/actions/workflows/ci.yml)
+
 **Demograph Cube**, Microsoft SQL Server üzerindeki Türkiye demografik veri ambarını (`TrCube`) doğal Türkçe sorularla sorgulayan, sonuçları gerçek zamanlı sunan ve veri yapısına göre etkileşimli grafik panolarına dönüştüren tam yığın (full-stack) bir analitik uygulamasıdır.
 
 ---
