@@ -130,3 +130,5 @@ static void LoadDotEnvIfPresent(string envPath)
         }
     }
 }
+
+public partial class Program { }
