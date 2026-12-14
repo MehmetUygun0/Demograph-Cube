@@ -1,31 +1,40 @@
 # Demograph Cube
 
-**Demograph Cube**, Microsoft SQL Server üzerindeki Türkiye demografik veri ambarını (`TrCube`) doğal Türkçe sorularla sorgulayan, sonuçları gerçek zamanlı sunan ve veri yapısına göre etkileşimli grafik panolarına dönüştüren tam yığın (full-stack) bir analitik uygulamasıdır.
+[![.NET 11](https://img.shields.io/badge/.NET-11-512BD4?style=flat-square&logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
+[![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?style=flat-square&logo=nextdotjs&logoColor=white)](https://nextjs.org/)
+[![React 19](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white)](docker-compose.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/MehmetUygun0/Demograph-Cube/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=CI)](https://github.com/MehmetUygun0/Demograph-Cube/actions/workflows/ci.yml)
+
+**Language / Dil:** **EN** | [TR](README.tr.md)
+
+**Demograph Cube** is a full-stack analytics application that queries a Turkish demographic data warehouse (`TrCube`) on Microsoft SQL Server using natural-language Turkish prompts, streams real-time execution progress, and renders interactive charts and dashboards tailored to the returned data structure.
 
 ---
 
-## Temel Özellikler
+## Key Features
 
-- **Doğal Dil → EF Core LINQ Hattı:** OpenAI Responses API ile önce en uygun veri ambarı tablosunu/görünümünü (`EntityTypes`) seçer, ardından yalnızca o şema üzerinden salt-okunur LINQ sorgusu üretir.
-- **Sorgu Güvenlik Denetimi & Roslyn Yürütme:** Üretilen sorgular `QueryAuditingService` kontrolünden geçer, `CSharpScript` (Roslyn) ile derlenir ve `IMemoryCache` üzerinde önbelleğe alınır.
-- **Gerçek Zamanlı İlerleme (SSE):** `POST /api/prompt/stream` üzerinden tablo bulma, sorgu üretme ve veritabanı yürütme adımları canlı olarak arayüze aktarılır.
-- **Akıllı & Dinamik Görselleştirme:** Zaman serisi verilerinde AI maliyeti olmadan `TimeSeriesDashboard` şablonu kullanılır; diğer veri şekillerinde ilk 2 örnek üzerinden dinamik TSX/Recharts dashboard üretilir ve `Sucrase` ile tarayıcıda güvenli biçimde çalıştırılır.
-- **API Sağlamlığı:** `PromptRequest` girdi doğrulaması (2–1000 karakter), IP bazlı Rate Limiting (`429`) ve veritabanı/AI sağlık kontrolü (`GET /api/health`).
+- **Natural Language → EF Core LINQ Pipeline:** Uses the OpenAI Responses API to first select the most relevant data warehouse table/view (`EntityTypes`), then generate a read-only LINQ query constrained strictly to that schema.
+- **Query Security Auditing & Roslyn Execution:** Generated queries are validated by `QueryAuditingService`, compiled via `CSharpScript` (Roslyn), and cached in `IMemoryCache`.
+- **Real-Time Progress Streaming (SSE):** `POST /api/prompt/stream` streams table discovery, query generation, and database execution steps live to the UI.
+- **Smart & Dynamic Visualization:** Time-series datasets render with the built-in `TimeSeriesDashboard` template at zero AI cost; other data shapes use the first 2 sample records to generate a dynamic TSX/Recharts dashboard, safely transpiled and executed in the browser with `Sucrase`.
+- **API Resilience:** `PromptRequest` input validation (2–1000 characters), IP-based Rate Limiting (`429`), and database/AI health checks (`GET /api/health`).
 
 ---
 
-## Teknoloji Yığını
+## Tech Stack
 
-| Katman | Teknolojiler |
+| Layer | Technologies |
 | --- | --- |
 | **Backend** | .NET 11 (`DemographCube.Api`), ASP.NET Core Web API, Entity Framework Core 11 (SQL Server), Roslyn (`Microsoft.CodeAnalysis.CSharp.Scripting`), OpenAPI |
 | **Frontend & BFF** | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS, Recharts, Sucrase, Lucide React |
-| **Testler** | xUnit, Moq, Microsoft.EntityFrameworkCore.InMemory |
-| **Altyapı** | Docker, Docker Compose |
+| **Testing** | xUnit, Moq, Microsoft.EntityFrameworkCore.InMemory |
+| **Infrastructure** | Docker, Docker Compose |
 
 ---
 
-## Proje Yapısı
+## Project Structure
 
 ```text
 Demograph Cube/
@@ -33,28 +42,28 @@ Demograph Cube/
 │   ├── Controllers/             # PromptController, HealthController, TestController
 │   ├── Data/                    # TrCubeContext (EF Core DbContext)
 │   ├── DTOs/                    # EntityTypes, PromptRequest/Response, FindModelResponse
-│   ├── Entities/                # 17 Cube, Dim, Fact ve View modeli
+│   ├── Entities/                # 17 Cube, Dim, Fact, and View models
 │   └── Services/                # OpenAiResponsesClient, FindModel, GenerateQuery, Auditing, MainService
-├── frontend/                    # Next.js 16 arayüz ve BFF route'ları
+├── frontend/                    # Next.js 16 UI and BFF routes
 │   └── src/
 │       ├── app/api/             # /api/prompt, /api/prompt/stream, /api/visualize
-│       ├── components/          # GeminiChatWorkspace, DynamicDashboardRenderer, grafik bileşenleri
+│       ├── components/          # GeminiChatWorkspace, DynamicDashboardRenderer, chart components
 │       └── lib/                 # dynamicDashboard.ts, jsonSampler.ts
-├── tests/                       # Backend xUnit + Moq birim testleri
+├── tests/                       # Backend xUnit + Moq unit tests
 ├── docs/
-│   ├── SRS.md                   # Yazılım Gereksinimleri Belirtimi
-│   └── Architecture.md          # Sistem Mimarisi, Diyagramlar ve Veritabanı Kataloğu
-└── docker-compose.yml           # Backend ve Frontend orkestrasyonu (harici MSSQL bağlantılı)
+│   ├── SRS.md                   # Software Requirements Specification (TR)
+│   └── Architecture.md          # System Architecture, Diagrams & Database Catalog (TR)
+└── docker-compose.yml           # Backend and Frontend orchestration (external MSSQL connection)
 ```
 
 ---
 
-## Kurulum ve Yapılandırma
+## Setup & Configuration
 
-### 1. Ortam Değişkenleri
+### 1. Environment Variables
 
 1. **Backend (`backend/.env`):**
-   `backend/.env.example` dosyasını referans alarak `backend/.env` dosyasını oluşturun/güncelleyin:
+   Create/update `backend/.env` based on `backend/.env.example`:
    ```env
    FRONTEND_URL=http://localhost:3000
    AI__ApiKey=sk-...
@@ -67,22 +76,22 @@ Demograph Cube/
    RateLimiting__PermitLimit=20
    RateLimiting__WindowSeconds=60
    ```
-   > **Not:** Yerel geliştirmede `backend/appsettings.json` içindeki `DefaultConnection` (`Server=localhost;Database=TrCube;Trusted_Connection=True;TrustServerCertificate=True;`) kullanılır; gerçek API anahtarları repoya gömülmez.
+   > **Note:** Local development uses `DefaultConnection` in `backend/appsettings.json` (`Server=localhost;Database=TrCube;Trusted_Connection=True;TrustServerCertificate=True;`); real API keys are never committed to the repository.
 
 2. **Frontend (`frontend/.env.local`):**
-   `frontend/.env.example` dosyasını temel alarak `frontend/.env.local` dosyasını hazırlayın (`AI_API_KEY` ve `NEXT_PUBLIC_API_URL=http://localhost:5208`).
+   Create `frontend/.env.local` based on `frontend/.env.example` (`AI_API_KEY` and `NEXT_PUBLIC_API_URL=http://localhost:5208`).
 
 ---
 
-## Çalıştırma
+## Running the Application
 
-### Seçenek A: Yerel Geliştirme Ortamı
+### Option A: Local Development
 
 **Backend:**
 ```powershell
 dotnet run --project backend/DemographCube.Api.csproj
 ```
-Varsayılan adres: `http://localhost:5208` (OpenAPI JSON: `/openapi/v1.json`, Sağlık: `/api/health`)
+Default URL: `http://localhost:5208` (OpenAPI JSON: `/openapi/v1.json`, Health: `/api/health`)
 
 **Frontend:**
 ```powershell
@@ -90,45 +99,45 @@ cd frontend
 npm install
 npm run dev
 ```
-Tarayıcıdan `http://localhost:3000` adresini açın.
+Open `http://localhost:3000` in your browser.
 
-### Seçenek B: Docker Compose (Yerel/Harici MSSQL ile)
+### Option B: Docker Compose (with Local/External MSSQL)
 
-Veritabanı container içine dahil edilmez; backend container'ı `host.docker.internal` üzerinden host makinedeki SQL Server'a bağlanır.
+The database is not bundled inside a container; the backend container connects to SQL Server on the host machine via `host.docker.internal`.
 
-1. Host SQL Server'da TCP/IP (port `1433`) ve SQL Server Authentication'ın etkin olduğundan emin olun.
-2. `docker-compose.yml` içindeki `ConnectionStrings__DefaultConnection` satırını (veya kök dizinde `.env` içinde `DOCKER_DB_CONNECTION`) kendi SQL kullanıcı adı/şifrenizle güncelleyin:
+1. Ensure TCP/IP (port `1433`) and SQL Server Authentication are enabled on your host SQL Server.
+2. Update `ConnectionStrings__DefaultConnection` in `docker-compose.yml` (or `DOCKER_DB_CONNECTION` in a root `.env` file) with your SQL credentials:
    ```text
-   Server=host.docker.internal,1433;Database=TrCube;User Id=sa;Password=SIFRENIZ;TrustServerCertificate=True;
+   Server=host.docker.internal,1433;Database=TrCube;User Id=sa;Password=YOUR_PASSWORD;TrustServerCertificate=True;
    ```
-3. Container'ları derleyip başlatın:
+3. Build and start the containers:
    ```powershell
    docker compose up --build
    ```
    - Frontend: `http://localhost:3000`
    - Backend API: `http://localhost:5208`
-   - Sağlık Kontrolü: `http://localhost:5208/api/health`
+   - Health Check: `http://localhost:5208/api/health`
 
 ---
 
-## Testleri Çalıştırma
+## Running Tests
 
-Backend birim testleri `tests/` altında yer alır (`xUnit` + `Moq` + `EF Core InMemory`):
+Backend unit tests live under `tests/` (`xUnit` + `Moq` + `EF Core InMemory`):
 
 ```powershell
 dotnet test tests/DemographCube.Api.Tests.csproj
 ```
 
-Kapsanan servisler:
-- `QueryAuditingServiceTests` (güvenli LINQ sorguları, mutasyon/DDL/sistem çağrısı engelleri)
-- `OpenAiResponsesClientTests` (auth başlığı, payload, hata kodları, envelope ayrıştırma)
-- `FindModelServiceTests` (JSON şema ayrıştırma, eksik/hatalı yanıtlar, API hataları)
-- `GenerateQueryWithAIServiceTests` (şema enjeksiyonu, sorgu ayrıştırma, hata durumları)
-- `MainServiceTests` (pipeline akışı, status callback sırası, Roslyn sorgu yürütme)
+Covered services:
+- `QueryAuditingServiceTests` (safe LINQ queries, mutation/DDL/system-call blocking)
+- `OpenAiResponsesClientTests` (auth headers, payload, error codes, envelope parsing)
+- `FindModelServiceTests` (JSON schema parsing, missing/malformed responses, API errors)
+- `GenerateQueryWithAIServiceTests` (schema injection, query parsing, error handling)
+- `MainServiceTests` (pipeline flow, status callback ordering, Roslyn query execution)
 
 ---
 
-## Dokümantasyon
+## Documentation
 
-- [Yazılım Gereksinimleri Belirtimi (SRS)](docs/SRS.md)
-- [Sistem Mimarisi ve Tasarım Dokümanı](docs/Architecture.md)
+- [Software Requirements Specification (SRS) (TR)](docs/SRS.md)
+- [System Architecture & Design Document (TR)](docs/Architecture.md)
