@@ -51,7 +51,15 @@ Demograph Cube/
 
 ## Kurulum ve Yapılandırma
 
-### 1. Ortam Değişkenleri
+### 1. Veritabanı (`TrCube`)
+
+Projenin çalışabilmesi için Microsoft SQL Server üzerinde `TrCube` veritabanının kurulu olması gerekir.
+
+- **Veritabanı İndirme Bağlantısı:** <!-- TODO: Veritabanı indirme linki eklenecek --> _Yakında eklenecektir (hazırlanıyor)_
+
+> **Not:** Bağlantı eklendikten sonra veritabanı yedeğini (`.bak`) SQL Server Management Studio (SSMS) veya `RESTORE DATABASE` komutu ile `TrCube` adıyla geri yükleyebilirsiniz.
+
+### 2. Ortam Değişkenleri
 
 1. **Backend (`backend/.env`):**
    `backend/.env.example` dosyasını referans alarak `backend/.env` dosyasını oluşturun/güncelleyin:
