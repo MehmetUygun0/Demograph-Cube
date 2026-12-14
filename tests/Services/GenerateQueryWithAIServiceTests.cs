@@ -1,0 +1,107 @@
+using System.Net;
+using DemographCube.Api.DTOs;
+using DemographCube.Api.Services;
+using DemographCube.Api.Tests.Helpers;
+using Microsoft.Extensions.Configuration;
+
+namespace DemographCube.Api.Tests.Services;
+
+public class GenerateQueryWithAIServiceTests
+{
+    private static IConfiguration BuildConfig() =>
+        new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["AI:ApiKey"] = "test-key",
+                ["AI:BaseUrl"] = "https://mock.openai.local/v1/responses",
+                ["AI:Model"] = "gpt-5-nano",
+                ["AI:ReasoningEffort"] = "low",
+                ["AI:ServiceTier"] = "fast",
+                ["AI:MaxOutputTokens"] = "2500"
+            })
+            .Build();
+
+    private static GenerateQueryWithAIService CreateSut(StubHttpMessageHandler handler)
+    {
+        var config = BuildConfig();
+        var client = new OpenAiResponsesClient(new HttpClient(handler), config);
+        return new GenerateQueryWithAIService(client, config);
+    }
+
+    [Fact]
+    public async Task GenerateQueryDb_ReturnsEmptyWithoutCallingApi_WhenFindModelFailed()
+    {
+        var handler = new StubHttpMessageHandler((_, _) => StubHttpMessageHandler.JsonResponse("{}"));
+        var sut = CreateSut(handler);
+
+        var result = await sut.GenerateQueryDb(new FindModelResponse { Success = false }, "Soru");
+
+        Assert.Equal(string.Empty, result);
+        Assert.Equal(0, handler.CallCount);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task GenerateQueryDb_ReturnsEmptyWithoutCallingApi_WhenPromptIsBlank(string prompt)
+    {
+        var handler = new StubHttpMessageHandler((_, _) => StubHttpMessageHandler.JsonResponse("{}"));
+        var sut = CreateSut(handler);
+
+        var result = await sut.GenerateQueryDb(
+            new FindModelResponse { Success = true, EntityType = EntityTypes.DimCity },
+            prompt);
+
+        Assert.Equal(string.Empty, result);
+        Assert.Equal(0, handler.CallCount);
+    }
+
+    [Fact]
+    public async Task GenerateQueryDb_ParsesAndTrimsQueryAndIncludesEntitySchemaInInstructions()
+    {
+        var envelope = StubHttpMessageHandler.WrapResponsesApiOutput(
+            """{"query":"  await _context.CubeCityAgeSummary.OrderBy(x => x.AvgAgeYears).ToListAsync()  "}""");
+        var handler = new StubHttpMessageHandler((_, _) => StubHttpMessageHandler.JsonResponse(envelope));
+        var sut = CreateSut(handler);
+
+        var result = await sut.GenerateQueryDb(
+            new FindModelResponse { Success = true, EntityType = EntityTypes.CubeCityAgeSummary },
+            "En genç iller hangileri?");
+
+        Assert.Equal("await _context.CubeCityAgeSummary.OrderBy(x => x.AvgAgeYears).ToListAsync()", result);
+        Assert.Contains("Entity: CubeCityAgeSummary", handler.LastRequestBody);
+        Assert.Contains("AddressCity", handler.LastRequestBody);
+        Assert.Contains("AvgAgeYears", handler.LastRequestBody);
+    }
+
+    [Theory]
+    [InlineData("{bad json")]
+    [InlineData("""{"other":"value"}""")]
+    [InlineData("""{"query":123}""")]
+    [InlineData("")]
+    public async Task GenerateQueryDb_ReturnsEmpty_WhenAiReturnsInvalidOrMissingQueryJson(string innerText)
+    {
+        var envelope = StubHttpMessageHandler.WrapResponsesApiOutput(innerText);
+        var handler = new StubHttpMessageHandler((_, _) => StubHttpMessageHandler.JsonResponse(envelope));
+        var sut = CreateSut(handler);
+
+        var result = await sut.GenerateQueryDb(
+            new FindModelResponse { Success = true, EntityType = EntityTypes.DimCity },
+            "İlleri listele");
+
+        Assert.Equal(string.Empty, result);
+    }
+
+    [Fact]
+    public async Task GenerateQueryDb_ThrowsHttpRequestException_WhenApiReturnsErrorStatus()
+    {
+        var handler = new StubHttpMessageHandler((_, _) =>
+            StubHttpMessageHandler.JsonResponse("""{"error":"bad gateway"}""", HttpStatusCode.BadGateway));
+        var sut = CreateSut(handler);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() =>
+            sut.GenerateQueryDb(
+                new FindModelResponse { Success = true, EntityType = EntityTypes.DimCity },
+                "İlleri listele"));
+    }
+}
