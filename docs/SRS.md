@@ -8,7 +8,7 @@
 ### 1.2 Ana Bileşenler
 - **Backend API (`backend/src/`, .NET 11 — Clean Architecture):** `Domain`, `Application`, `Infrastructure` ve `Api` katmanlarından oluşur. Gelen istekleri `FluentValidation` ile doğrular, uygun veritabanı tablosunu seçer, salt-okunur EF Core LINQ sorgusu üretir, Roslyn C# Syntax Tree (AST) izin listesiyle denetler, `DbContextPool` ve global `AsNoTracking` ile SQL Server üzerinde çalıştırır; hataları `IExceptionHandler` (`ProblemDetails`) ve `Serilog` ile yönetir.
 - **Frontend & BFF (`frontend/`, Next.js 16 / React 19):** Sohbet tabanlı kullanıcı arayüzü sunar, backend ile SSE/JSON iletişimini proxy'ler (`ProblemDetails` hata yanıtlarını normalize eder), dönen JSON verisinin ilk 2 örneğini inceleyerek zaman serisi şemalarında hazır bileşenle (0 token), diğer durumlarda AI ile dinamik TSX/Recharts dashboard bileşeni üretip tarayıcıda kontrollü kapsamda derler.
-- **Veritabanı (`TrCube`, Microsoft SQL Server):** 10 özet küp tablosu (`Cube_*`), 4 görünüm (`vw_*`), 2 boyut tablosu (`DimCity`, `DimDate`) ve 1 ana nüfus olgu tablosundan (`FactPopulation`) oluşan salt-okunur veri ambarı.
+- **Veritabanı (Microsoft SQL Server):** 10 özet küp tablosu (`Cube_*`), 4 görünüm (`vw_*`), 2 boyut tablosu (`DimCity`, `DimDate`) ve 1 ana nüfus olgu tablosundan (`FactPopulation`) oluşan salt-okunur veri ambarı.
 
 ## 2. Paydaşlar ve Kullanıcı Profilleri
 
@@ -26,7 +26,7 @@
 | **FR-01** | Doğal Dil ile Tablo Seçimi | Sistem, kullanıcının Türkçe sorusunu analiz ederek `EntityTypes` kapsamındaki 17 tablo/görünümden en uygun olan tekil varlığı seçmelidir; öncelik özet küp ve görünümlere verilmelidir. İlişkisiz sorularda `Success=false` dönmelidir. | Yüksek |
 | **FR-02** | Salt-Okunur LINQ Sorgusu Üretimi | Sistem, seçilen varlığın gerçek C# özellik adları ve tiplerine göre `_context.<EntityName>` üzerinden başlayan ve asenkron sonlandırıcı (`ToListAsync`, `CountAsync` vb.) ile biten geçerli bir EF Core LINQ sorgusu üretmelidir. | Yüksek |
 | **FR-03** | AST İzin Listesi ile Sorgu Denetimi | Üretilen her sorgu çalıştırılmadan önce `QueryAuditingService` üzerinde Roslyn `CSharpSyntaxTree` (AST) pozitif izin listesiyle (allowlist) doğrulanmalıdır: yalnızca tekil `await _context.<İzinli17Tablo>...<AsyncTerminal>()` ifadesi, izinli LINQ/Math metotları ve izinli kök tanımlayıcılar (`_context`, `Math`, lambda parametreleri) kabul edilmeli; mutasyonlar, ham SQL, `new Sınıf()`, `typeof`, `global::`, `using`, bloklar ve çoklu ifadeler reddedilmelidir. | Kritik |
-| **FR-04** | Dinamik Sorgu Yürütme | Denetimi geçen LINQ sorgusu `RoslynQueryExecutor` (`CSharpScript.EvaluateAsync`) ile derlenip `DbContextPool<TrCubeContext>` ve global `AsNoTracking` üzerinde çalıştırılarak sonuç listesi döndürülmelidir. | Yüksek |
+| **FR-04** | Dinamik Sorgu Yürütme | Denetimi geçen LINQ sorgusu `RoslynQueryExecutor` (`CSharpScript.EvaluateAsync`) ile derlenip havuzlanmış EF Core `DbContext` (`AddDbContextPool`) ve global `AsNoTracking` üzerinde çalıştırılarak sonuç listesi döndürülmelidir. | Yüksek |
 | **FR-05** | Gerçek Zamanlı İlerleme Akışı (SSE) | `POST /api/prompt/stream` uç noktası; `finding_model`, `model_found`, `generating_query` ve `running_query` aşamalarını `status` olayları, nihai sonucu ise `result` olayı olarak aktarmalıdır. | Orta |
 | **FR-06** | Girdi Doğrulama (FluentValidation) | `PromptRequest`, `PromptRequestValidator` ile doğrulanmalıdır: boş/yalnızca boşluk olamaz, kırpılmış toplam uzunluğu **5 ile 1000 karakter** arasında olmalı ve `Split` ile **en az 3 kelime** içermelidir. Geçersiz isteklerde `POST /api/prompt` üzerinde `400 ValidationProblemDetails`, `POST /api/prompt/stream` üzerinde ise `result` hata olayı dönmelidir. | Yüksek |
 | **FR-07** | İstek Hızı Sınırlama (Rate Limiting) | `/api/prompt` ve `/api/prompt/stream` uç noktaları istemci IP adresine göre sabit pencere (varsayılan: 60 saniyede 20 istek) hız sınırına tabi olmalı, aşım durumunda `429 Too Many Requests` (`ProblemDetails`) dönmelidir. | Orta |
@@ -44,12 +44,12 @@
 | Kategori | ID | Gereksinim |
 | --- | --- | --- |
 | **Performans** | NFR-01 | EF Core SQL sorgu zaman aşımı 30 saniye olarak yapılandırılmalıdır (`CommandTimeout(30)`). |
-| **Performans** | NFR-02 | `TrCubeContext`, `AddDbContextPool` (`poolSize: 128`) ve tüm sorgularda global `QueryTrackingBehavior.NoTracking` ile yapılandırılmalıdır. |
+| **Performans** | NFR-02 | EF Core `DbContext`, `AddDbContextPool` (`poolSize: 128`) ve tüm sorgularda global `QueryTrackingBehavior.NoTracking` ile yapılandırılmalıdır. |
 | **Performans** | NFR-03 | Frontend `/api/prompt` BFF proxy zaman aşımı 60 sn, `/api/prompt/stream` 150 sn, `/api/visualize` 90 sn olmalıdır. |
 | **Gizlilik ve Token Maliyeti** | NFR-04 | `/api/visualize` uç noktası AI modeline tüm veri setini değil, yalnızca en fazla ilk 2 örnek JSON kaydını göndermelidir. |
 | **Güvenlik** | NFR-05 | API anahtarları (`AI:ApiKey`, `AI_API_KEY`) kaynak koda veya `appsettings.json` dosyasına gömülmemeli; ortam değişkenleri / `.env` üzerinden sağlanmalıdır. |
 | **Güvenlik** | NFR-06 | Tarayıcıda dinamik çalıştırılan AI bileşenlerinde `eval`/`new Function` engellenmeli; `fetch`, `XMLHttpRequest`, `localStorage`, `sessionStorage` ve `WebSocket` erişimleri gölgelenmelidir. |
-| **Güvenlik (En Az Yetki)** | NFR-07 | SQL Server bağlantısı yalnızca ilgili 17 tablo/görünüm üzerinde `SELECT` yetkisine sahip salt-okunur kullanıcı (`trcube_readonly`) ile yapılmalıdır; AST denetimi derinlemesine savunma katmanıdır ve tek başına tam süreç sandbox'ı olarak değerlendirilmemelidir. |
+| **Güvenlik (En Az Yetki)** | NFR-07 | SQL Server bağlantısı yalnızca ilgili 17 tablo/görünüm üzerinde `SELECT` yetkisine sahip salt-okunur kullanıcı (`readonly_user`) ile yapılmalıdır; AST denetimi derinlemesine savunma katmanıdır ve tek başına tam süreç sandbox'ı olarak değerlendirilmemelidir. |
 | **Kod Kalitesi & CI** | NFR-08 | Backend projeleri `SonarAnalyzer.CSharp` ile derleme zamanında sıfır uyarıyla derlenmeli; GitHub Actions (`.github/workflows/ci.yml`) her `main` push/PR'ında `restore`/`build`/`test` ve frontend `tsc`/`lint` kontrollerini çalıştırmalıdır. |
 | **Test Edilebilirlik** | NFR-09 | Backend çekirdek servisleri, validator'lar, `GlobalExceptionHandler` ve HTTP pipeline (CORS, Rate Limiting, `ProblemDetails`, `DbContextPool`, `NoTracking`, OpenAPI) harici bağımlılık olmadan birim ve entegrasyon testleriyle doğrulanabilir olmalıdır. |
 

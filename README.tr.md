@@ -9,7 +9,7 @@
 
 **Dil / Language:** **TR** | [EN](README.md)
 
-**Demograph Cube**, Microsoft SQL Server üzerindeki Türkiye demografik veri ambarını (`TrCube`) doğal Türkçe sorularla sorgulayan, sonuçları gerçek zamanlı sunan ve veri yapısına göre etkileşimli grafik panolarına dönüştüren tam yığın (full-stack) bir analitik uygulamasıdır.
+**Demograph Cube**, Microsoft SQL Server üzerindeki Türkiye demografik veri ambarını doğal Türkçe sorularla sorgulayan, sonuçları gerçek zamanlı sunan ve veri yapısına göre etkileşimli grafik panolarına dönüştüren tam yığın (full-stack) bir analitik uygulamasıdır.
 
 ---
 
@@ -19,7 +19,7 @@
 - **Sorgu AST Denetimi & Salt-Okunur Yürütme:** Üretilen sorgular `QueryAuditingService` üzerinde Roslyn C# Syntax Tree (AST) izin listesiyle (allowlist) doğrulanır, `CSharpScript` ile derlenir ve en az yetkili salt-okunur DB bağlantısı (`AsNoTracking`) üzerinde çalıştırılır.
 - **Gerçek Zamanlı İlerleme (SSE):** `POST /api/prompt/stream` üzerinden tablo bulma, sorgu üretme ve veritabanı yürütme adımları canlı olarak arayüze aktarılır.
 - **Akıllı & Dinamik Görselleştirme:** Zaman serisi verilerinde AI maliyeti olmadan `TimeSeriesDashboard` şablonu kullanılır; diğer veri şekillerinde ilk 2 örnek üzerinden dinamik TSX/Recharts dashboard üretilir ve `Sucrase` ile tarayıcıda güvenli biçimde çalıştırılır.
-- **API Sağlamlığı & Clean Architecture:** `FluentValidation` ile `PromptRequest` doğrulaması (5–1000 karakter, en az 3 kelime), `IExceptionHandler` + standart `ProblemDetails` global hata yönetimi, `DbContextPool` + global `AsNoTracking`, `Serilog` yapılandırılmış loglama, güvenilir proxy destekli IP bazlı Rate Limiting (`429`) ve veritabanı sağlık / AI yapılandırma kontrolü (`GET /api/health`).
+- **API Sağlamlığı:** `FluentValidation` ile `PromptRequest` doğrulaması (5–1000 karakter, en az 3 kelime), `IExceptionHandler` + standart `ProblemDetails` global hata yönetimi, `DbContextPool` + global `AsNoTracking`, `Serilog` yapılandırılmış loglama, güvenilir proxy destekli IP bazlı Rate Limiting (`429`) ve veritabanı sağlık / AI yapılandırma kontrolü (`GET /api/health`).
 
 ---
 
@@ -27,10 +27,9 @@
 
 | Katman | Teknolojiler |
 | --- | --- |
-| **Backend** | .NET 11 (Clean Architecture: `Domain`, `Application`, `Infrastructure`, `Api`), ASP.NET Core Web API, Entity Framework Core 11 (`DbContextPool`, global `AsNoTracking`), FluentValidation, Serilog, `IExceptionHandler` (`ProblemDetails`), Roslyn (`Microsoft.CodeAnalysis.CSharp.Scripting`), SonarAnalyzer.CSharp, OpenAPI |
+| **Backend** | .NET 11, ASP.NET Core Web API, Entity Framework Core 11, SQL Server, Roslyn, FluentValidation, Serilog |
 | **Frontend & BFF** | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS, Recharts, Sucrase, Lucide React |
 | **Testler** | xUnit, Moq, Microsoft.EntityFrameworkCore.InMemory |
-| **Altyapı** | Docker, Docker Compose |
 
 ---
 
@@ -38,14 +37,14 @@
 
 ```text
 Demograph Cube/
-├── backend/                     # .NET 11 Clean Architecture çözümü
+├── backend/                     # .NET 11 backend çözümü
 │   ├── DemographCube.slnx       # Solution dosyası
 │   ├── Directory.Build.props    # SonarAnalyzer.CSharp derleme zamanı analizi
 │   ├── Dockerfile               # Çok projeli multi-stage build
 │   └── src/
 │       ├── DemographCube.Domain/          # 17 Entity/View modeli ve EntityTypes enum'u
 │       ├── DemographCube.Application/     # DTO'lar, arayüzler, servisler, FluentValidation, AiOptions
-│       ├── DemographCube.Infrastructure/  # TrCubeContext (DbContextPool + NoTracking), RoslynQueryExecutor, OpenAiResponsesClient
+│       ├── DemographCube.Infrastructure/  # EF Core DbContext (DbContextPool + NoTracking), RoslynQueryExecutor, OpenAiResponsesClient
 │       └── DemographCube.Api/             # Prompt/Health/Test controller'ları, GlobalExceptionHandler, Serilog, Program.cs
 ├── frontend/                    # Next.js 16 arayüz ve BFF route'ları
 │   └── src/
@@ -69,7 +68,7 @@ Demograph Cube/
    `backend/.env.example` dosyasını referans alarak `backend/.env` dosyasını oluşturun/güncelleyin:
    ```env
    FRONTEND_URL=http://localhost:3000
-   ConnectionStrings__DefaultConnection=Server=YOUR_DB_HOST,1433;Database=TrCube;User Id=trcube_readonly;Password=SIFRENIZ;Encrypt=True;TrustServerCertificate=False;
+   ConnectionStrings__DefaultConnection=Server=YOUR_DB_HOST,1433;Database=VERITABANI_ADINIZ;User Id=readonly_user;Password=SIFRENIZ;Encrypt=True;TrustServerCertificate=False;
    AI__ApiKey=sk-...
    AI__BaseUrl=https://api.openai.com/v1/responses
    AI__Model=gpt-5-nano
@@ -118,11 +117,11 @@ Veritabanı container içine dahil edilmez; backend, `backend/.env` dosyasındak
 1. `backend/.env.example` dosyasını `backend/.env` olarak kopyalayın; `AI__ApiKey`, `FRONTEND_URL` ve yalnızca `SELECT` yetkisine sahip salt-okunur SQL kullanıcınızla `ConnectionStrings__DefaultConnection` değerini girin:
    - Harici SQL Server için:
      ```env
-     ConnectionStrings__DefaultConnection=Server=YOUR_DB_HOST,1433;Database=TrCube;User Id=trcube_readonly;Password=SIFRENIZ;Encrypt=True;TrustServerCertificate=False;
+     ConnectionStrings__DefaultConnection=Server=YOUR_DB_HOST,1433;Database=VERITABANI_ADINIZ;User Id=readonly_user;Password=SIFRENIZ;Encrypt=True;TrustServerCertificate=False;
      ```
    - Host makinedeki SQL Server için (TCP/IP port `1433` ve SQL Server Authentication etkin olmalıdır):
      ```env
-     ConnectionStrings__DefaultConnection=Server=host.docker.internal,1433;Database=TrCube;User Id=trcube_readonly;Password=SIFRENIZ;TrustServerCertificate=True;
+     ConnectionStrings__DefaultConnection=Server=host.docker.internal,1433;Database=VERITABANI_ADINIZ;User Id=readonly_user;Password=SIFRENIZ;TrustServerCertificate=True;
      ```
 2. `frontend/.env.example` dosyasını `frontend/.env.local` olarak kopyalayın; `AI_API_KEY` ve `NEXT_PUBLIC_API_URL` değerlerini girin.
 3. Container'ları derleyip başlatın:
