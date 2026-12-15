@@ -1,6 +1,7 @@
-bin/
-obj/
+**/bin/
+**/obj/
 publish/
+logs/
 .vs/
 .env
 .env.local

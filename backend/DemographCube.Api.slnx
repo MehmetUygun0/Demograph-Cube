@@ -1,4 +1,0 @@
-<Solution>
-  <Project Path="DemographCube.Api.csproj" />
-  <Project Path="../tests/DemographCube.Api.Tests.csproj" />
-</Solution>
