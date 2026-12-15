@@ -1,5 +1,7 @@
 # DemographCube.Api.Tests
 
+**Language / Dil:** **EN** | [TR](README.tr.md)
+
 Automated unit and integration test suite for the **Demograph Cube** backend (`net11.0`, Clean Architecture), built with **xUnit**, **Moq**, **Microsoft.EntityFrameworkCore.InMemory**, and **Microsoft.AspNetCore.Mvc.Testing**.
 
 All tests are self-contained: they use in-memory EF Core databases, mocked AI/service dependencies, and `WebApplicationFactory<Program>`, so **no external SQL Server instance or OpenAI API key is required** to run them.
@@ -40,7 +42,7 @@ tests/
 - **Integration (`ApiPipelineTests`)**
   - **Rate Limiting (`prompt-policy`):** Verifies `429 Too Many Requests` returns `application/problem+json` (`ProblemDetails`) while `/api/health` remains unaffected.
   - **Validation & Upstream Errors:** Verifies `400 ValidationProblemDetails` and `502 ProblemDetails` through the live HTTP pipeline.
-  - **EF Core Pooling & NoTracking:** Verifies `TrCubeContext` instances are reused via `AddDbContextPool` and configured globally with `QueryTrackingBehavior.NoTracking`.
+  - **EF Core Pooling & NoTracking:** Verifies EF Core `DbContext` instances are reused via `AddDbContextPool` and configured globally with `QueryTrackingBehavior.NoTracking`.
   - **CORS (`FrontendPolicy`) & OpenAPI:** Verifies allowed/disallowed origins and `/openapi/v1.json`.
 - **Services (`Services/*`)**
   - Roslyn C# AST allowlist auditing (`QueryAuditingServiceTests`, including reflection/Unicode/multi-statement bypass attempts), OpenAI HTTP client (`OpenAiResponsesClientTests`), model discovery (`FindModelServiceTests`), query generation (`GenerateQueryWithAIServiceTests`), and `NoTracking` Roslyn execution (`MainServiceTests`).
