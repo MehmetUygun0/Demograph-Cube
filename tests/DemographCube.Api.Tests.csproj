@@ -22,7 +22,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\backend\DemographCube.Api.csproj" />
+    <ProjectReference Include="..\backend\src\DemographCube.Api\DemographCube.Api.csproj" />
+    <ProjectReference Include="..\backend\src\DemographCube.Application\DemographCube.Application.csproj" />
+    <ProjectReference Include="..\backend\src\DemographCube.Infrastructure\DemographCube.Infrastructure.csproj" />
+    <ProjectReference Include="..\backend\src\DemographCube.Domain\DemographCube.Domain.csproj" />
   </ItemGroup>
 
 </Project>

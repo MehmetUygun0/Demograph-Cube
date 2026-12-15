@@ -1,10 +1,14 @@
 using System.Text;
 using System.Text.Json;
 using DemographCube.Api.Controllers;
-using DemographCube.Api.DTOs;
-using DemographCube.Api.Services.Interfaces;
+using DemographCube.Application.DTOs;
+using DemographCube.Application.Interfaces;
+using DemographCube.Application.Validators;
+using DemographCube.Domain.Enums;
+using FluentValidation;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
 namespace DemographCube.Api.Tests.Controllers;
@@ -12,11 +16,15 @@ namespace DemographCube.Api.Tests.Controllers;
 public class PromptControllerTests
 {
     private readonly Mock<IMainService> _mainServiceMock = new();
+    private readonly PromptRequestValidator _validator = new();
 
     private PromptController CreateSut(out MemoryStream responseBody)
     {
         responseBody = new MemoryStream();
-        var controller = new PromptController(_mainServiceMock.Object)
+        var controller = new PromptController(
+            _mainServiceMock.Object,
+            _validator,
+            NullLogger<PromptController>.Instance)
         {
             ControllerContext = new ControllerContext
             {
@@ -66,23 +74,22 @@ public class PromptControllerTests
         yield return [null, "Prompt boş olamaz."];
         yield return ["", "Prompt boş olamaz."];
         yield return ["   ", "Prompt boş olamaz."];
-        yield return ["a", $"Prompt {PromptRequest.MinPromptLength} ile {PromptRequest.MaxPromptLength} karakter arasında olmalıdır."];
-        yield return ["  a  ", $"Prompt {PromptRequest.MinPromptLength} ile {PromptRequest.MaxPromptLength} karakter arasında olmalıdır."];
-        yield return [new string('x', PromptRequest.MaxPromptLength + 1), $"Prompt {PromptRequest.MinPromptLength} ile {PromptRequest.MaxPromptLength} karakter arasında olmalıdır."];
+        yield return ["abcd", $"Prompt {PromptRequest.MinPromptLength} ile {PromptRequest.MaxPromptLength} karakter arasında olmalıdır."];
+        yield return ["  a b  ", $"Prompt {PromptRequest.MinPromptLength} ile {PromptRequest.MaxPromptLength} karakter arasında olmalıdır."];
+        yield return [$"a b {new string('x', PromptRequest.MaxPromptLength)}", $"Prompt {PromptRequest.MinPromptLength} ile {PromptRequest.MaxPromptLength} karakter arasında olmalıdır."];
+        yield return ["ankara nüfusu", $"Prompt en az {PromptRequest.MinWordCount} kelime olmalıdır."];
     }
 
     [Theory]
     [MemberData(nameof(InvalidPrompts))]
-    public async Task Post_ReturnsBadRequest_WhenPromptIsInvalid(string? prompt, string expectedMessage)
+    public async Task Post_ThrowsValidationException_WhenPromptIsInvalid(string? prompt, string expectedMessage)
     {
         var sut = CreateSut(out _);
 
-        var actionResult = await sut.Post(new PromptRequest { Prompt = prompt! }, CancellationToken.None);
+        var ex = await Assert.ThrowsAsync<ValidationException>(() =>
+            sut.Post(new PromptRequest { Prompt = prompt! }, CancellationToken.None));
 
-        var badRequest = Assert.IsType<BadRequestObjectResult>(actionResult);
-        var json = JsonSerializer.SerializeToElement(badRequest.Value);
-        Assert.False(json.GetProperty("success").GetBoolean());
-        Assert.Equal(expectedMessage, json.GetProperty("message").GetString());
+        Assert.Contains(ex.Errors, e => e.ErrorMessage == expectedMessage);
         _mainServiceMock.Verify(
             x => x.ProcessPromptAsync(It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<Func<string, string, Task>?>()),
             Times.Never);
@@ -94,7 +101,7 @@ public class PromptControllerTests
     public async Task Post_AcceptsBoundaryPromptLengths(int length)
     {
         var sut = CreateSut(out _);
-        var prompt = new string('a', length);
+        var prompt = $"a b {new string('c', length - 4)}";
 
         _mainServiceMock
             .Setup(x => x.ProcessPromptAsync(prompt, It.IsAny<CancellationToken>(), null))
@@ -134,7 +141,7 @@ public class PromptControllerTests
         const string query = "await _context.DimCity.ToListAsync()";
 
         _mainServiceMock
-            .Setup(x => x.ProcessPromptAsync("iller", It.IsAny<CancellationToken>(), null))
+            .Setup(x => x.ProcessPromptAsync("tüm illeri listele", It.IsAny<CancellationToken>(), null))
             .ReturnsAsync(new PromptResponse
             {
                 Success = true,
@@ -145,7 +152,7 @@ public class PromptControllerTests
             .Setup(x => x.RunTheQueryAsync<object>(query, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("DB hatası"));
 
-        var actionResult = await sut.Post(new PromptRequest { Prompt = "  iller  " }, CancellationToken.None);
+        var actionResult = await sut.Post(new PromptRequest { Prompt = "  tüm illeri listele  " }, CancellationToken.None);
 
         var okResult = Assert.IsType<OkObjectResult>(actionResult);
         var response = Assert.IsType<PromptResponse>(okResult.Value);
@@ -160,7 +167,7 @@ public class PromptControllerTests
         const string query = "await _context.DimCity.ToListAsync()";
 
         _mainServiceMock
-            .Setup(x => x.ProcessPromptAsync("iller", It.IsAny<CancellationToken>(), null))
+            .Setup(x => x.ProcessPromptAsync("tüm illeri listele", It.IsAny<CancellationToken>(), null))
             .ReturnsAsync(new PromptResponse
             {
                 Success = true,
@@ -172,7 +179,7 @@ public class PromptControllerTests
             .ThrowsAsync(new OperationCanceledException());
 
         await Assert.ThrowsAsync<OperationCanceledException>(() =>
-            sut.Post(new PromptRequest { Prompt = "iller" }, CancellationToken.None));
+            sut.Post(new PromptRequest { Prompt = "tüm illeri listele" }, CancellationToken.None));
     }
 
     [Fact]
@@ -182,7 +189,7 @@ public class PromptControllerTests
         const string query = "await _context.DimCity.ToListAsync()";
 
         _mainServiceMock
-            .Setup(x => x.ProcessPromptAsync("iller", It.IsAny<CancellationToken>(), It.IsAny<Func<string, string, Task>?>()))
+            .Setup(x => x.ProcessPromptAsync("tüm illeri listele", It.IsAny<CancellationToken>(), It.IsAny<Func<string, string, Task>?>()))
             .ReturnsAsync(new PromptResponse
             {
                 Success = true,
@@ -193,7 +200,7 @@ public class PromptControllerTests
             .Setup(x => x.RunTheQueryAsync<object>(query, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("DB hatası"));
 
-        await sut.Stream(new PromptRequest { Prompt = "iller" }, CancellationToken.None);
+        await sut.Stream(new PromptRequest { Prompt = "tüm illeri listele" }, CancellationToken.None);
 
         var events = ParseSseEvents(responseBody);
         Assert.Equal(2, events.Count);
@@ -211,7 +218,7 @@ public class PromptControllerTests
         const string query = "await _context.DimCity.ToListAsync()";
 
         _mainServiceMock
-            .Setup(x => x.ProcessPromptAsync("iller", It.IsAny<CancellationToken>(), It.IsAny<Func<string, string, Task>?>()))
+            .Setup(x => x.ProcessPromptAsync("tüm illeri listele", It.IsAny<CancellationToken>(), It.IsAny<Func<string, string, Task>?>()))
             .ReturnsAsync(new PromptResponse
             {
                 Success = true,
@@ -223,7 +230,7 @@ public class PromptControllerTests
             .ThrowsAsync(new OperationCanceledException());
 
         await Assert.ThrowsAsync<OperationCanceledException>(() =>
-            sut.Stream(new PromptRequest { Prompt = "iller" }, CancellationToken.None));
+            sut.Stream(new PromptRequest { Prompt = "tüm illeri listele" }, CancellationToken.None));
     }
 
     [Fact]
@@ -233,7 +240,7 @@ public class PromptControllerTests
         const string query = "await _context.DimCity.ToListAsync()";
 
         _mainServiceMock
-            .Setup(x => x.ProcessPromptAsync("iller", It.IsAny<CancellationToken>(), It.IsAny<Func<string, string, Task>?>()))
+            .Setup(x => x.ProcessPromptAsync("tüm illeri listele", It.IsAny<CancellationToken>(), It.IsAny<Func<string, string, Task>?>()))
             .Returns<string, CancellationToken, Func<string, string, Task>?>(async (_, _, onStatus) =>
             {
                 if (onStatus is not null)
@@ -253,7 +260,7 @@ public class PromptControllerTests
             .Setup(x => x.RunTheQueryAsync<object>(query, It.IsAny<CancellationToken>()))
             .ReturnsAsync([new { CityName = "ankara" }]);
 
-        await sut.Stream(new PromptRequest { Prompt = "iller" }, CancellationToken.None);
+        await sut.Stream(new PromptRequest { Prompt = "tüm illeri listele" }, CancellationToken.None);
 
         Assert.Equal("text/event-stream; charset=utf-8", sut.Response.ContentType);
         Assert.Equal("no-cache", sut.Response.Headers.CacheControl.ToString());
