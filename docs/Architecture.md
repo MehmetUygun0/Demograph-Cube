@@ -18,26 +18,26 @@ flowchart TD
         Charts["Grafikler / Tablolar / Dashboard"]
     end
 
-    subgraph Backend["Backend - ASP.NET Core Web API (Clean Architecture)"]
-        Pipeline["Middleware: ExceptionHandler + Serilog + CORS + RateLimiter"]
-        Validation["FluentValidation (5-1000 karakter, >= 3 kelime)"]
+    subgraph Backend["Backend - ASP.NET Core Web API - Clean Architecture"]
+        Pipeline["Middleware: ExceptionHandler, Serilog, CORS, RateLimiter"]
+        Validation["FluentValidation - 5-1000 karakter, en az 3 kelime"]
         AI1["FindModelService - Tablo Seçimi"]
         CheckTable{"Tablo Bulundu mu?"}
         NotFound["Tablo Bulunamadı Yanıtı"]
         AI2["GenerateQueryWithAIService - LINQ Üretimi"]
-        Security["QueryAuditingService (Roslyn AST Allowlist)"]
+        Security["QueryAuditingService - Roslyn AST Allowlist"]
         CheckSecurity{"AST İzinli mi?"}
         Reject["Sorguyu Reddet"]
-        Execute["RoslynQueryExecutor + DbContextPool (NoTracking)"]
+        Execute["RoslynQueryExecutor + DbContextPool NoTracking"]
         JSON["JSON / SSE Yanıt"]
     end
 
-    subgraph Database["SQL Server (Salt-Okunur Kullanıcı)"]
+    subgraph Database["SQL Server - Salt-Okunur Kullanıcı"]
         DB["TrCube Veri Ambarı"]
     end
 
-    subgraph FrontendAI["Frontend BFF (/api/visualize)"]
-        AI3["Örnek Veri Analizi (max 2 kayıt)"]
+    subgraph FrontendAI["Frontend BFF - /api/visualize"]
+        AI3["Örnek Veri Analizi - en fazla 2 kayıt"]
         TSX["TimeSeriesDashboard veya AI TSX Üretimi"]
     end
 
@@ -56,8 +56,7 @@ flowchart TD
     CheckSecurity -->|"Hayır"| Reject
     CheckSecurity -->|"Evet"| Execute
 
-    Execute --> DB
-    DB --> Execute
+    Execute <--> DB
     Execute --> JSON
 
     JSON -->|"JSON / SSE Response"| AI3
@@ -78,49 +77,50 @@ flowchart TD
 sequenceDiagram
     actor U as Kullanıcı
     participant UI as GeminiChatWorkspace
-    participant BFF as Next.js BFF (/api/prompt/stream & /api/visualize)
-    participant MW as Middleware (ExceptionHandler, Serilog, CORS, RateLimiter)
-    participant API as PromptController (.NET 11)
-    participant VAL as PromptRequestValidator (FluentValidation)
-    participant MS as MainService (Application)
+    participant BFF as Next.js BFF
+    participant MW as ASP.NET Middleware
+    participant API as PromptController
+    participant VAL as FluentValidation
+    participant MS as MainService
     participant FM as FindModelService
-    participant GQ as GenerateQueryWithAIService
-    participant QA as QueryAuditingService (AST Allowlist)
-    participant EX as RoslynQueryExecutor (Infrastructure)
-    participant DB as SQL Server (TrCubeContext Pool + NoTracking)
+    participant GQ as GenerateQueryService
+    participant QA as QueryAuditingService
+    participant EX as RoslynQueryExecutor
+    participant DB as SQL Server TrCube
 
     U->>UI: Türkçe soru gönderir
     UI->>BFF: POST /api/prompt/stream
     BFF->>MW: POST /api/prompt/stream
-    MW->>API: Rate Limit & CORS onaylandı
-    API->>VAL: ValidateAsync(PromptRequest)
-    API->>MS: ProcessPromptAsync(prompt, onStatus)
-    MS-->>API: status: finding_model
-    API-->>BFF: SSE event: status
-    MS->>FM: FindModelAsync(prompt)
-    FM-->>MS: EntityTypes + Success=true
-    MS-->>API: status: model_found & generating_query
-    MS->>GQ: GenerateQueryDb(model, prompt)
+    MW->>API: Rate Limit ve CORS onaylandı
+    API->>VAL: ValidateAsync PromptRequest
+    API->>MS: ProcessPromptAsync
+    MS-->>API: status finding_model
+    API-->>BFF: SSE event status
+    MS->>FM: FindModelAsync
+    FM-->>MS: EntityTypes ve Success true
+    MS-->>API: status model_found ve generating_query
+    MS->>GQ: GenerateQueryDb
     GQ-->>MS: EF Core LINQ Sorgusu
-    MS->>QA: CheckTheQuery(generatedQuery)
-    QA-->>MS: (true, "Query is safe")
-    MS-->>API: PromptResponse (GeneratedQuery)
-    API-->>BFF: status: running_query
-    API->>MS: RunTheQueryAsync(generatedQuery)
-    MS->>EX: ExecuteAsync(generatedQuery)
-    EX->>DB: Roslyn EvaluateAsync (DbContextPool + NoTracking, Timeout 30s)
+    MS->>QA: CheckTheQuery
+    QA-->>MS: AST allowlist onaylandı
+    MS-->>API: PromptResponse GeneratedQuery
+    API-->>BFF: status running_query
+    API->>MS: RunTheQueryAsync
+    MS->>EX: ExecuteAsync
+    EX->>DB: Roslyn EvaluateAsync - NoTracking, Timeout 30s
     DB-->>EX: Sonuç kayıtları
-    EX-->>API: List<object>
-    API-->>BFF: SSE event: result (data)
-    BFF-->>UI: SSE event: result
-    UI->>UI: extractJsonSample(data) (en fazla 2 örnek)
+    EX-->>MS: Sonuç listesi
+    MS-->>API: Sonuç listesi
+    API-->>BFF: SSE event result
+    BFF-->>UI: SSE event result
+    UI->>UI: extractJsonSample - en fazla 2 örnek
     UI->>BFF: POST /api/visualize
-    alt Zaman serisi tespit edildi (>= 4 kayıt)
-        BFF-->>UI: TimeSeriesDashboard kodu (0 token)
+    alt Zaman serisi tespit edildi - en az 4 kayıt
+        BFF-->>UI: TimeSeriesDashboard kodu - 0 token
     else Genel veri şekli
-        BFF-->>UI: AI üretimi TSX kodu (Sucrase doğrulamalı)
+        BFF-->>UI: AI üretimi TSX kodu - Sucrase doğrulamalı
     end
-    UI->>UI: compileDynamicDashboard() & DashboardErrorBoundary ile render
+    UI->>UI: compileDynamicDashboard ve DashboardErrorBoundary ile render
 ```
 
 ---
