@@ -1,3 +1,7 @@
+# Production Docker Compose yapılandırması:
+# - Backend ASPNETCORE_ENVIRONMENT=Production ile çalışır (OpenAPI kapalıdır ve 500 hatalarında exception mesajı sızdırılmaz).
+# - API anahtarları, CORS (FRONTEND_URL) ve veritabanı bağlantı dizesi (ConnectionStrings__DefaultConnection)
+#   doğrudan `./backend/.env` ve `./frontend/.env.local` dosyalarından okunur.
 services:
   backend:
     build:
@@ -11,12 +15,10 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
-      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_ENVIRONMENT=Production
       - ASPNETCORE_URLS=http://+:8080
-      # Local MSSQL bağlantısı:
-      # Docker container içinden host makinedeki SQL Server'a erişmek için `host.docker.internal,1433` kullanılır.
-      # Kendi SQL Server kullanıcı adı/şifrenizi aşağıdan (veya kök .env içinden DOCKER_DB_CONNECTION ile) güncelleyebilirsiniz:
-      - ConnectionStrings__DefaultConnection=${DOCKER_DB_CONNECTION:-Server=host.docker.internal,1433;Database=TrCube;User Id=sa;Password=CHANGE_ME;TrustServerCertificate=True;}
+      # Frontend BFF container'ından gelen X-Forwarded-For başlığını güvenli biçimde kabul etmek için Docker özel ağları:
+      - ForwardedHeaders__KnownNetworks=172.16.0.0/12,10.0.0.0/8,192.168.0.0/16
     restart: unless-stopped
 
   frontend:
@@ -24,7 +26,7 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
       args:
-        NEXT_PUBLIC_API_URL: http://localhost:5208
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:5208}
     container_name: demograph-cube-frontend
     ports:
       - "3000:3000"
@@ -32,7 +34,6 @@ services:
       - ./frontend/.env.local
     environment:
       - BACKEND_API_URL=http://backend:8080
-      - NEXT_PUBLIC_API_URL=http://localhost:5208
     depends_on:
       - backend
     restart: unless-stopped

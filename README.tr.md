@@ -16,10 +16,10 @@
 ## Temel Özellikler
 
 - **Doğal Dil → EF Core LINQ Hattı:** OpenAI Responses API ile önce en uygun veri ambarı tablosunu/görünümünü (`EntityTypes`) seçer, ardından yalnızca o şema üzerinden salt-okunur LINQ sorgusu üretir.
-- **Sorgu Güvenlik Denetimi & Roslyn Yürütme:** Üretilen sorgular `QueryAuditingService` kontrolünden geçer, `CSharpScript` (Roslyn) ile derlenir ve `IMemoryCache` üzerinde önbelleğe alınır.
+- **Sorgu AST Denetimi & Salt-Okunur Yürütme:** Üretilen sorgular `QueryAuditingService` üzerinde Roslyn C# Syntax Tree (AST) izin listesiyle (allowlist) doğrulanır, `CSharpScript` ile derlenir ve en az yetkili salt-okunur DB bağlantısı (`AsNoTracking`) üzerinde çalıştırılır.
 - **Gerçek Zamanlı İlerleme (SSE):** `POST /api/prompt/stream` üzerinden tablo bulma, sorgu üretme ve veritabanı yürütme adımları canlı olarak arayüze aktarılır.
 - **Akıllı & Dinamik Görselleştirme:** Zaman serisi verilerinde AI maliyeti olmadan `TimeSeriesDashboard` şablonu kullanılır; diğer veri şekillerinde ilk 2 örnek üzerinden dinamik TSX/Recharts dashboard üretilir ve `Sucrase` ile tarayıcıda güvenli biçimde çalıştırılır.
-- **API Sağlamlığı:** `PromptRequest` girdi doğrulaması (2–1000 karakter), IP bazlı Rate Limiting (`429`) ve veritabanı/AI sağlık kontrolü (`GET /api/health`).
+- **API Sağlamlığı & Clean Architecture:** `FluentValidation` ile `PromptRequest` doğrulaması (5–1000 karakter, en az 3 kelime), `IExceptionHandler` + standart `ProblemDetails` global hata yönetimi, `DbContextPool` + global `AsNoTracking`, `Serilog` yapılandırılmış loglama, güvenilir proxy destekli IP bazlı Rate Limiting (`429`) ve veritabanı sağlık / AI yapılandırma kontrolü (`GET /api/health`).
 
 ---
 
@@ -27,7 +27,7 @@
 
 | Katman | Teknolojiler |
 | --- | --- |
-| **Backend** | .NET 11 (`DemographCube.Api`), ASP.NET Core Web API, Entity Framework Core 11 (SQL Server), Roslyn (`Microsoft.CodeAnalysis.CSharp.Scripting`), OpenAPI |
+| **Backend** | .NET 11 (Clean Architecture: `Domain`, `Application`, `Infrastructure`, `Api`), ASP.NET Core Web API, Entity Framework Core 11 (`DbContextPool`, global `AsNoTracking`), FluentValidation, Serilog, `IExceptionHandler` (`ProblemDetails`), Roslyn (`Microsoft.CodeAnalysis.CSharp.Scripting`), SonarAnalyzer.CSharp, OpenAPI |
 | **Frontend & BFF** | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS, Recharts, Sucrase, Lucide React |
 | **Testler** | xUnit, Moq, Microsoft.EntityFrameworkCore.InMemory |
 | **Altyapı** | Docker, Docker Compose |
@@ -38,12 +38,15 @@
 
 ```text
 Demograph Cube/
-├── backend/                     # .NET 11 Web API
-│   ├── Controllers/             # PromptController, HealthController, TestController
-│   ├── Data/                    # TrCubeContext (EF Core DbContext)
-│   ├── DTOs/                    # EntityTypes, PromptRequest/Response, FindModelResponse
-│   ├── Entities/                # 17 Cube, Dim, Fact ve View modeli
-│   └── Services/                # OpenAiResponsesClient, FindModel, GenerateQuery, Auditing, MainService
+├── backend/                     # .NET 11 Clean Architecture çözümü
+│   ├── DemographCube.slnx       # Solution dosyası
+│   ├── Directory.Build.props    # SonarAnalyzer.CSharp derleme zamanı analizi
+│   ├── Dockerfile               # Çok projeli multi-stage build
+│   └── src/
+│       ├── DemographCube.Domain/          # 17 Entity/View modeli ve EntityTypes enum'u
+│       ├── DemographCube.Application/     # DTO'lar, arayüzler, servisler, FluentValidation, AiOptions
+│       ├── DemographCube.Infrastructure/  # TrCubeContext (DbContextPool + NoTracking), RoslynQueryExecutor, OpenAiResponsesClient
+│       └── DemographCube.Api/             # Prompt/Health/Test controller'ları, GlobalExceptionHandler, Serilog, Program.cs
 ├── frontend/                    # Next.js 16 arayüz ve BFF route'ları
 │   └── src/
 │       ├── app/api/             # /api/prompt, /api/prompt/stream, /api/visualize
@@ -53,7 +56,7 @@ Demograph Cube/
 ├── docs/
 │   ├── SRS.md                   # Yazılım Gereksinimleri Belirtimi
 │   └── Architecture.md          # Sistem Mimarisi, Diyagramlar ve Veritabanı Kataloğu
-└── docker-compose.yml           # Backend ve Frontend orkestrasyonu (harici MSSQL bağlantılı)
+└── docker-compose.yml           # Production Backend & Frontend orkestrasyonu (.env üzerinden harici MSSQL)
 ```
 
 ---
@@ -66,6 +69,7 @@ Demograph Cube/
    `backend/.env.example` dosyasını referans alarak `backend/.env` dosyasını oluşturun/güncelleyin:
    ```env
    FRONTEND_URL=http://localhost:3000
+   ConnectionStrings__DefaultConnection=Server=YOUR_DB_HOST,1433;Database=TrCube;User Id=trcube_readonly;Password=SIFRENIZ;Encrypt=True;TrustServerCertificate=False;
    AI__ApiKey=sk-...
    AI__BaseUrl=https://api.openai.com/v1/responses
    AI__Model=gpt-5-nano
@@ -76,7 +80,7 @@ Demograph Cube/
    RateLimiting__PermitLimit=20
    RateLimiting__WindowSeconds=60
    ```
-   > **Not:** Yerel geliştirmede `backend/appsettings.json` içindeki `DefaultConnection` (`Server=localhost;Database=TrCube;Trusted_Connection=True;TrustServerCertificate=True;`) kullanılır; gerçek API anahtarları repoya gömülmez.
+   > **Not:** Docker/Production kullanımı için `ConnectionStrings__DefaultConnection` değerini yalnızca `SELECT` yetkisine sahip salt-okunur bir SQL kullanıcısı ile tanımlayın. Yerel Windows geliştirmede (`dotnet run`) bu satırı bırakmayarak `backend/src/DemographCube.Api/appsettings.json` içindeki `DefaultConnection` (`Trusted_Connection=True`) değerini kullanabilirsiniz. Gerçek API anahtarları ve parolalar repoya gömülmez.
 
 2. **Frontend (`frontend/.env.local`):**
    `frontend/.env.example` dosyasını temel alarak `frontend/.env.local` dosyasını hazırlayın (`AI_API_KEY` ve `NEXT_PUBLIC_API_URL=http://localhost:5208`).
@@ -87,10 +91,11 @@ Demograph Cube/
 
 ### Seçenek A: Yerel Geliştirme Ortamı
 
-**Backend:**
+**Backend (repo kök dizininden):**
 ```powershell
-dotnet run --project backend/DemographCube.Api.csproj
+dotnet run --project backend/src/DemographCube.Api/DemographCube.Api.csproj
 ```
+`backend/.env` dosyası repo kökünden, `backend/` içinden veya IDE üzerinden başlatıldığında otomatik yüklenir.
 Varsayılan adres: `http://localhost:5208` (OpenAPI JSON: `/openapi/v1.json`, Sağlık: `/api/health`)
 
 **Frontend:**
@@ -101,18 +106,28 @@ npm run dev
 ```
 Tarayıcıdan `http://localhost:3000` adresini açın.
 
-### Seçenek B: Docker Compose (Yerel/Harici MSSQL ile)
+### Seçenek B: Docker Compose (Production)
 
-Veritabanı container içine dahil edilmez; backend container'ı `host.docker.internal` üzerinden host makinedeki SQL Server'a bağlanır.
+`docker-compose.yml` doğrudan **Production** ortamı için yapılandırılmıştır (backend'de `ASPNETCORE_ENVIRONMENT=Production`, frontend'de `NODE_ENV=production`):
+- OpenAPI (`/openapi/v1.json`) **kapalıdır**.
+- `GlobalExceptionHandler`, `500` hatalarında iç hata detaylarını (`exception.Message`) gizleyerek genel `ProblemDetails` yanıtı döner.
+- `Development` modu (OpenAPI ve ayrıntılı hata mesajları) için **Seçenek A** (`dotnet run`) ile yerel geliştirme ortamını kullanın.
 
-1. Host SQL Server'da TCP/IP (port `1433`) ve SQL Server Authentication'ın etkin olduğundan emin olun.
-2. `docker-compose.yml` içindeki `ConnectionStrings__DefaultConnection` satırını (veya kök dizinde `.env` içinde `DOCKER_DB_CONNECTION`) kendi SQL kullanıcı adı/şifrenizle güncelleyin:
-   ```text
-   Server=host.docker.internal,1433;Database=TrCube;User Id=sa;Password=SIFRENIZ;TrustServerCertificate=True;
-   ```
+Veritabanı container içine dahil edilmez; backend, `backend/.env` dosyasındaki `ConnectionStrings__DefaultConnection` üzerinden harici (veya host makinedeki) SQL Server'a bağlanır.
+
+1. `backend/.env.example` dosyasını `backend/.env` olarak kopyalayın; `AI__ApiKey`, `FRONTEND_URL` ve yalnızca `SELECT` yetkisine sahip salt-okunur SQL kullanıcınızla `ConnectionStrings__DefaultConnection` değerini girin:
+   - Harici SQL Server için:
+     ```env
+     ConnectionStrings__DefaultConnection=Server=YOUR_DB_HOST,1433;Database=TrCube;User Id=trcube_readonly;Password=SIFRENIZ;Encrypt=True;TrustServerCertificate=False;
+     ```
+   - Host makinedeki SQL Server için (TCP/IP port `1433` ve SQL Server Authentication etkin olmalıdır):
+     ```env
+     ConnectionStrings__DefaultConnection=Server=host.docker.internal,1433;Database=TrCube;User Id=trcube_readonly;Password=SIFRENIZ;TrustServerCertificate=True;
+     ```
+2. `frontend/.env.example` dosyasını `frontend/.env.local` olarak kopyalayın; `AI_API_KEY` ve `NEXT_PUBLIC_API_URL` değerlerini girin.
 3. Container'ları derleyip başlatın:
    ```powershell
-   docker compose up --build
+   docker compose up -d --build
    ```
    - Frontend: `http://localhost:3000`
    - Backend API: `http://localhost:5208`
@@ -125,15 +140,18 @@ Veritabanı container içine dahil edilmez; backend container'ı `host.docker.in
 Backend birim testleri `tests/` altında yer alır (`xUnit` + `Moq` + `EF Core InMemory`):
 
 ```powershell
-dotnet test tests/DemographCube.Api.Tests.csproj
+dotnet test backend/DemographCube.slnx
 ```
 
-Kapsanan servisler:
+Kapsanan test grupları:
+- `PromptRequestValidatorTests` (FluentValidation boşluk, 5–1000 karakter ve en az 3 kelime kuralları)
+- `GlobalExceptionHandlerTests` (`ProblemDetails` / `ValidationProblemDetails` hata yanıtları)
 - `QueryAuditingServiceTests` (güvenli LINQ sorguları, mutasyon/DDL/sistem çağrısı engelleri)
 - `OpenAiResponsesClientTests` (auth başlığı, payload, hata kodları, envelope ayrıştırma)
 - `FindModelServiceTests` (JSON şema ayrıştırma, eksik/hatalı yanıtlar, API hataları)
 - `GenerateQueryWithAIServiceTests` (şema enjeksiyonu, sorgu ayrıştırma, hata durumları)
-- `MainServiceTests` (pipeline akışı, status callback sırası, Roslyn sorgu yürütme)
+- `MainServiceTests` (pipeline akışı, status callback sırası, `NoTracking` ile Roslyn sorgu yürütme)
+- `PromptControllerTests` & `ApiPipelineTests` (SSE akışı, CORS, Rate Limiting, `DbContextPool` ve OpenAPI)
 
 ---
 

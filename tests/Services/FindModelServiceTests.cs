@@ -1,29 +1,30 @@
 using System.Net;
-using DemographCube.Api.DTOs;
-using DemographCube.Api.Services;
+using DemographCube.Application.Options;
+using DemographCube.Application.Services;
 using DemographCube.Api.Tests.Helpers;
-using Microsoft.Extensions.Configuration;
+using DemographCube.Domain.Enums;
+using DemographCube.Infrastructure.AI;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace DemographCube.Api.Tests.Services;
 
 public class FindModelServiceTests
 {
-    private static IConfiguration BuildConfig() =>
-        new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["AI:ApiKey"] = "test-key",
-                ["AI:BaseUrl"] = "https://mock.openai.local/v1/responses",
-                ["AI:FindModel"] = "gpt-4.1-mini",
-                ["AI:MaxOutputTokens"] = "1500"
-            })
-            .Build();
+    private static IOptions<AiOptions> BuildOptions() =>
+        Microsoft.Extensions.Options.Options.Create(new AiOptions
+        {
+            ApiKey = "test-key",
+            BaseUrl = "https://mock.openai.local/v1/responses",
+            FindModel = "gpt-4.1-mini",
+            MaxOutputTokens = 1500
+        });
 
     private static FindModelService CreateSut(StubHttpMessageHandler handler)
     {
-        var config = BuildConfig();
-        var client = new OpenAiResponsesClient(new HttpClient(handler), config);
-        return new FindModelService(client, config);
+        var options = BuildOptions();
+        var client = new OpenAiResponsesClient(new HttpClient(handler), options, NullLogger<OpenAiResponsesClient>.Instance);
+        return new FindModelService(client, options, NullLogger<FindModelService>.Instance);
     }
 
     [Theory]

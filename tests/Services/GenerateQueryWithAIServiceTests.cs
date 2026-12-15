@@ -1,31 +1,33 @@
 using System.Net;
-using DemographCube.Api.DTOs;
-using DemographCube.Api.Services;
+using DemographCube.Application.DTOs;
+using DemographCube.Application.Options;
+using DemographCube.Application.Services;
 using DemographCube.Api.Tests.Helpers;
-using Microsoft.Extensions.Configuration;
+using DemographCube.Domain.Enums;
+using DemographCube.Infrastructure.AI;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace DemographCube.Api.Tests.Services;
 
 public class GenerateQueryWithAIServiceTests
 {
-    private static IConfiguration BuildConfig() =>
-        new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["AI:ApiKey"] = "test-key",
-                ["AI:BaseUrl"] = "https://mock.openai.local/v1/responses",
-                ["AI:Model"] = "gpt-5-nano",
-                ["AI:ReasoningEffort"] = "low",
-                ["AI:ServiceTier"] = "fast",
-                ["AI:MaxOutputTokens"] = "2500"
-            })
-            .Build();
+    private static IOptions<AiOptions> BuildOptions() =>
+        Microsoft.Extensions.Options.Options.Create(new AiOptions
+        {
+            ApiKey = "test-key",
+            BaseUrl = "https://mock.openai.local/v1/responses",
+            Model = "gpt-5-nano",
+            ReasoningEffort = "low",
+            ServiceTier = "fast",
+            MaxOutputTokens = 2500
+        });
 
     private static GenerateQueryWithAIService CreateSut(StubHttpMessageHandler handler)
     {
-        var config = BuildConfig();
-        var client = new OpenAiResponsesClient(new HttpClient(handler), config);
-        return new GenerateQueryWithAIService(client, config);
+        var options = BuildOptions();
+        var client = new OpenAiResponsesClient(new HttpClient(handler), options, NullLogger<OpenAiResponsesClient>.Instance);
+        return new GenerateQueryWithAIService(client, options, NullLogger<GenerateQueryWithAIService>.Instance);
     }
 
     [Fact]

@@ -1,11 +1,12 @@
-using DemographCube.Api.Data;
-using DemographCube.Api.DTOs;
-using DemographCube.Api.Models;
-using DemographCube.Api.Services;
-using DemographCube.Api.Services.Interfaces;
+using DemographCube.Application.DTOs;
+using DemographCube.Application.Interfaces;
+using DemographCube.Application.Services;
+using DemographCube.Domain.Entities;
+using DemographCube.Domain.Enums;
+using DemographCube.Infrastructure.Persistence;
 using Microsoft.CodeAnalysis.Scripting;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
 namespace DemographCube.Api.Tests.Services;
@@ -18,27 +19,51 @@ public class MainServiceTests
 
     private static TrCubeContext CreateInMemoryContext()
     {
-        var options = new DbContextOptionsBuilder<TrCubeContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+        var dbName = Guid.NewGuid().ToString();
+
+        var seedOptions = new DbContextOptionsBuilder<SeedDbContext>()
+            .UseInMemoryDatabase(dbName)
             .Options;
-        var context = new TrCubeContext(options);
-        context.DimCity.AddRange(
-            new DimCity { CityKey = 6, CityName = "ankara" },
-            new DimCity { CityKey = 34, CityName = "istanbul" },
-            new DimCity { CityKey = 35, CityName = "izmir" });
-        context.SaveChanges();
-        return context;
+
+        using (var seedContext = new SeedDbContext(seedOptions))
+        {
+            seedContext.DimCity.AddRange(
+                new DimCity { CityKey = 6, CityName = "ankara" },
+                new DimCity { CityKey = 34, CityName = "istanbul" },
+                new DimCity { CityKey = 35, CityName = "izmir" });
+            seedContext.SaveChanges();
+        }
+
+        var options = new DbContextOptionsBuilder<TrCubeContext>()
+            .UseInMemoryDatabase(dbName)
+            .UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking)
+            .Options;
+
+        return new TrCubeContext(options);
+    }
+
+    private sealed class SeedDbContext(DbContextOptions<SeedDbContext> options) : DbContext(options)
+    {
+        public DbSet<DimCity> DimCity => Set<DimCity>();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<DimCity>().HasKey(e => e.CityKey);
+        }
     }
 
     private MainService CreateSut(TrCubeContext context)
     {
-        var cache = new MemoryCache(new MemoryCacheOptions());
+        var executor = new RoslynQueryExecutor(
+            context,
+            NullLogger<RoslynQueryExecutor>.Instance);
+
         return new MainService(
             _findModelMock.Object,
             _generateQueryMock.Object,
             _auditingMock.Object,
-            context,
-            cache);
+            executor,
+            NullLogger<MainService>.Instance);
     }
 
     [Fact]
@@ -152,7 +177,7 @@ public class MainServiceTests
     }
 
     [Fact]
-    public async Task RunTheQueryAsync_ExecutesListQueryAndHandlesTrailingSemicolon()
+    public async Task RunTheQueryAsync_ExecutesListQueryWithoutTrackingEntities()
     {
         await using var context = CreateInMemoryContext();
         var sut = CreateSut(context);
@@ -163,6 +188,7 @@ public class MainServiceTests
         Assert.Equal(3, result.Count);
         Assert.Equal("ankara", result[0].CityName);
         Assert.Equal("izmir", result[2].CityName);
+        Assert.Empty(context.ChangeTracker.Entries());
     }
 
     [Fact]
@@ -204,48 +230,25 @@ public class MainServiceTests
     }
 
     [Fact]
-    public async Task RunTheQueryAsync_CachesCompiledRoslynScript_OnRepeatedCalls()
-    {
-        await using var context = CreateInMemoryContext();
-        using var cache = new MemoryCache(new MemoryCacheOptions());
-        var sut = new MainService(
-            _findModelMock.Object,
-            _generateQueryMock.Object,
-            _auditingMock.Object,
-            context,
-            cache);
-
-        const string query = "await _context.DimCity.OrderBy(c => c.CityKey).ToListAsync()";
-        const string expectedCacheKey = "roslyn_query:await _context.DimCity.OrderBy(c => c.CityKey).ToListAsync(_ct)";
-
-        var firstResult = await sut.RunTheQueryAsync<DimCity>(query);
-        Assert.True(cache.TryGetValue(expectedCacheKey, out var cachedRunner));
-        Assert.NotNull(cachedRunner);
-
-        var secondResult = await sut.RunTheQueryAsync<DimCity>(query);
-
-        Assert.Equal(3, firstResult.Count);
-        Assert.Equal(3, secondResult.Count);
-        Assert.Equal(firstResult.Select(c => c.CityKey), secondResult.Select(c => c.CityKey));
-    }
-
-    [Fact]
     public async Task RunTheQueryAsync_ThrowsCompilationErrorException_WhenQueryHasInvalidSyntax()
     {
         await using var context = CreateInMemoryContext();
-        using var cache = new MemoryCache(new MemoryCacheOptions());
-        var sut = new MainService(
-            _findModelMock.Object,
-            _generateQueryMock.Object,
-            _auditingMock.Object,
-            context,
-            cache);
+        var sut = CreateSut(context);
 
         const string invalidQuery = "await _context.DimCity.Where(x =>";
 
         await Assert.ThrowsAsync<CompilationErrorException>(
             () => sut.RunTheQueryAsync<DimCity>(invalidQuery));
+    }
 
-        Assert.False(cache.TryGetValue($"roslyn_query:{invalidQuery}", out _));
+    [Fact]
+    public async Task TrCubeContext_ThrowsNotSupportedException_OnSaveChangesCalls()
+    {
+        await using var context = CreateInMemoryContext();
+
+        Assert.Throws<NotSupportedException>(() => context.SaveChanges());
+        Assert.Throws<NotSupportedException>(() => context.SaveChanges(true));
+        await Assert.ThrowsAsync<NotSupportedException>(() => context.SaveChangesAsync());
+        await Assert.ThrowsAsync<NotSupportedException>(() => context.SaveChangesAsync(true));
     }
 }

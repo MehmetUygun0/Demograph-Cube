@@ -1,23 +1,24 @@
 using System.Net;
 using System.Text.Json;
-using DemographCube.Api.Services;
-using DemographCube.Api.Services.Interfaces;
+using DemographCube.Application.DTOs;
+using DemographCube.Application.Options;
 using DemographCube.Api.Tests.Helpers;
-using Microsoft.Extensions.Configuration;
+using DemographCube.Infrastructure.AI;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace DemographCube.Api.Tests.Services;
 
 public class OpenAiResponsesClientTests
 {
-    private static IConfiguration BuildConfig(string? apiKey = "test-key", string? baseUrl = "https://mock.openai.local/v1/responses")
-    {
-        var dict = new Dictionary<string, string?>
+    private static IOptions<AiOptions> BuildOptions(
+        string apiKey = "test-key",
+        string baseUrl = "https://mock.openai.local/v1/responses") =>
+        Microsoft.Extensions.Options.Options.Create(new AiOptions
         {
-            ["AI:ApiKey"] = apiKey,
-            ["AI:BaseUrl"] = baseUrl
-        };
-        return new ConfigurationBuilder().AddInMemoryCollection(dict).Build();
-    }
+            ApiKey = apiKey,
+            BaseUrl = baseUrl
+        });
 
     private static OpenAiResponsesRequest CreateRequest() => new()
     {
@@ -35,7 +36,10 @@ public class OpenAiResponsesClientTests
     public async Task CreateStructuredOutputAsync_ThrowsInvalidOperationException_WhenApiKeyMissing()
     {
         var handler = new StubHttpMessageHandler((_, _) => StubHttpMessageHandler.JsonResponse("{}"));
-        var sut = new OpenAiResponsesClient(new HttpClient(handler), BuildConfig(apiKey: ""));
+        var sut = new OpenAiResponsesClient(
+            new HttpClient(handler),
+            BuildOptions(apiKey: ""),
+            NullLogger<OpenAiResponsesClient>.Instance);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             sut.CreateStructuredOutputAsync(CreateRequest()));
@@ -48,7 +52,10 @@ public class OpenAiResponsesClientTests
     {
         var envelope = StubHttpMessageHandler.WrapResponsesApiOutput("""{"ok":true}""");
         var handler = new StubHttpMessageHandler((_, _) => StubHttpMessageHandler.JsonResponse(envelope));
-        var sut = new OpenAiResponsesClient(new HttpClient(handler), BuildConfig());
+        var sut = new OpenAiResponsesClient(
+            new HttpClient(handler),
+            BuildOptions(),
+            NullLogger<OpenAiResponsesClient>.Instance);
 
         var result = await sut.CreateStructuredOutputAsync(CreateRequest());
 
@@ -70,7 +77,10 @@ public class OpenAiResponsesClientTests
     {
         var handler = new StubHttpMessageHandler((_, _) =>
             StubHttpMessageHandler.JsonResponse("""{"error":"unauthorized"}""", HttpStatusCode.Unauthorized));
-        var sut = new OpenAiResponsesClient(new HttpClient(handler), BuildConfig());
+        var sut = new OpenAiResponsesClient(
+            new HttpClient(handler),
+            BuildOptions(),
+            NullLogger<OpenAiResponsesClient>.Instance);
 
         await Assert.ThrowsAsync<HttpRequestException>(() =>
             sut.CreateStructuredOutputAsync(CreateRequest()));

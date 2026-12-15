@@ -26,9 +26,21 @@ function isLocalhostUrl(url: URL): boolean {
   );
 }
 
+function extractClientIp(request: NextRequest): string | null {
+  const forwardedFor = request.headers.get("x-forwarded-for");
+  if (forwardedFor) {
+    const first = forwardedFor.split(",")[0]?.trim();
+    if (first) return first;
+  }
+
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  return realIp || null;
+}
+
 function openBackendStream(
   targetUrl: string,
   payload: string,
+  clientIp: string | null = null,
   onRequestCreated?: (req: http.ClientRequest) => void,
   maxRedirects = 3
 ): Promise<http.IncomingMessage> {
@@ -47,6 +59,7 @@ function openBackendStream(
           "Content-Type": "application/json",
           Accept: "text/event-stream",
           "Content-Length": Buffer.byteLength(payload),
+          ...(clientIp ? { "X-Forwarded-For": clientIp } : {}),
         },
         timeout: 150000,
         ...(isHttps && allowLocalSelfSigned(parsed) ? { rejectUnauthorized: false } : {}),
@@ -62,7 +75,7 @@ function openBackendStream(
         ) {
           res.resume();
           const nextUrl = new URL(location, parsed).toString();
-          openBackendStream(nextUrl, payload, onRequestCreated, maxRedirects - 1)
+          openBackendStream(nextUrl, payload, clientIp, onRequestCreated, maxRedirects - 1)
             .then(resolve)
             .catch(reject);
           return;
@@ -117,6 +130,7 @@ export async function POST(request: NextRequest) {
   }
 
   const targetUrl = `${getBackendBaseUrl()}/api/prompt/stream`;
+  const clientIp = extractClientIp(request);
   const encoder = new TextEncoder();
   let activeReq: http.ClientRequest | null = null;
 
@@ -126,6 +140,7 @@ export async function POST(request: NextRequest) {
         const backendRes = await openBackendStream(
           targetUrl,
           JSON.stringify({ prompt }),
+          clientIp,
           (req) => {
             activeReq = req;
           }

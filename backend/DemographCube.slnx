@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="src/DemographCube.Domain/DemographCube.Domain.csproj" />
+  <Project Path="src/DemographCube.Application/DemographCube.Application.csproj" />
+  <Project Path="src/DemographCube.Infrastructure/DemographCube.Infrastructure.csproj" />
+  <Project Path="src/DemographCube.Api/DemographCube.Api.csproj" />
+  <Project Path="../tests/DemographCube.Api.Tests.csproj" />
+</Solution>

@@ -27,6 +27,17 @@ function isLocalhostUrl(url: URL): boolean {
   );
 }
 
+function extractClientIp(request: NextRequest): string | null {
+  const forwardedFor = request.headers.get("x-forwarded-for");
+  if (forwardedFor) {
+    const first = forwardedFor.split(",")[0]?.trim();
+    if (first) return first;
+  }
+
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  return realIp || null;
+}
+
 /**
  * Geliştirme ortamında ASP.NET Core'un http://localhost:5208 -> https://localhost:7250
  * yönlendirmesindeki self-signed sertifika hatasını (DEPTH_ZERO_SELF_SIGNED_CERT)
@@ -35,6 +46,7 @@ function isLocalhostUrl(url: URL): boolean {
 function postJsonWithDevLocalTls(
   targetUrl: string,
   payload: string,
+  clientIp: string | null = null,
   maxRedirects = 3
 ): Promise<{ status: number; body: string }> {
   return new Promise((resolve, reject) => {
@@ -53,6 +65,7 @@ function postJsonWithDevLocalTls(
           "Content-Type": "application/json",
           Accept: "application/json",
           "Content-Length": Buffer.byteLength(payload),
+          ...(clientIp ? { "X-Forwarded-For": clientIp } : {}),
         },
         timeout: 60000,
         ...(isHttps && allowLocalSelfSigned ? { rejectUnauthorized: false } : {}),
@@ -68,7 +81,7 @@ function postJsonWithDevLocalTls(
         ) {
           res.resume();
           const nextUrl = new URL(location, parsed).toString();
-          postJsonWithDevLocalTls(nextUrl, payload, maxRedirects - 1)
+          postJsonWithDevLocalTls(nextUrl, payload, clientIp, maxRedirects - 1)
             .then(resolve)
             .catch(reject);
           return;
@@ -135,6 +148,31 @@ function isPromptResponseShape(obj: Record<string, unknown>): boolean {
   );
 }
 
+function extractProblemDetailsMessage(raw: unknown): string | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+
+  const obj = raw as Record<string, unknown>;
+
+  if (obj.errors && typeof obj.errors === "object" && !Array.isArray(obj.errors)) {
+    for (const value of Object.values(obj.errors as Record<string, unknown>)) {
+      if (Array.isArray(value)) {
+        const first = value.find((item): item is string => typeof item === "string" && item.trim().length > 0);
+        if (first) return first;
+      }
+    }
+  }
+
+  const detail = pickStringField(obj, "detail", "Detail");
+  if (detail && detail.trim().length > 0) return detail;
+
+  const title = pickStringField(obj, "title", "Title");
+  if (title && title.trim().length > 0) return title;
+
+  return null;
+}
+
 function extractPromptInput(body: { prompt?: unknown; Prompt?: unknown } | null): string {
   if (!body) return "";
   if (typeof body.prompt === "string") return body.prompt.trim();
@@ -198,11 +236,13 @@ export async function POST(request: NextRequest) {
 
     const baseUrl = getBackendBaseUrl();
     const targetUrl = `${baseUrl}/api/prompt`;
+    const clientIp = extractClientIp(request);
 
     // PromptController.Post([FromBody] PromptRequest request) ile uyumlu istek
     const backendResponse = await postJsonWithDevLocalTls(
       targetUrl,
-      JSON.stringify({ prompt })
+      JSON.stringify({ prompt }),
+      clientIp
     );
 
     let parsed: unknown = null;
@@ -215,11 +255,13 @@ export async function POST(request: NextRequest) {
     }
 
     if (backendResponse.status < 200 || backendResponse.status >= 300) {
+      const problemMessage = extractProblemDetailsMessage(parsed);
       const normalizedError = normalizeBackendPayload(parsed);
       return NextResponse.json(
         {
           success: false,
           message:
+            problemMessage ||
             normalizedError.message ||
             `İstek başarısız oldu (HTTP ${backendResponse.status}).`,
         },
