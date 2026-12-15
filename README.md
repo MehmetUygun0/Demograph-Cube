@@ -8,7 +8,7 @@
 
 **Language / Dil:** **EN** | [TR](README.tr.md)
 
-**Demograph Cube** is a full-stack analytics application that queries a Turkish demographic data warehouse on Microsoft SQL Server using natural-language Turkish prompts, streams real-time execution progress, and renders interactive charts and dashboards tailored to the returned data structure.
+**Demograph Cube** is a full-stack analytics application that queries a Turkish demographic data warehouse (`TrCube`) on Microsoft SQL Server using natural-language Turkish prompts, streams real-time execution progress, and renders interactive charts and dashboards tailored to the returned data structure.
 
 ---
 
@@ -18,7 +18,7 @@
 - **AST Query Auditing & Read-Only Execution:** Generated queries are validated via a Roslyn C# Syntax Tree (AST) allowlist in `QueryAuditingService`, compiled with `CSharpScript`, and executed with global `AsNoTracking` against a least-privilege read-only database login.
 - **Real-Time Progress Streaming (SSE):** `POST /api/prompt/stream` streams table discovery, query generation, and database execution steps live to the UI.
 - **Smart & Dynamic Visualization:** Time-series datasets render with the built-in `TimeSeriesDashboard` template at zero AI cost; other data shapes use the first 2 sample records to generate a dynamic TSX/Recharts dashboard, safely transpiled and executed in the browser with `Sucrase`.
-- **API Resilience:** `FluentValidation` for `PromptRequest` (5–1000 characters, at least 3 words), global exception handling via `IExceptionHandler` + standard `ProblemDetails`, `DbContextPool` + global `AsNoTracking`, `Serilog` structured logging, trusted-proxy IP-based Rate Limiting (`429`), and database health / AI configuration checks (`GET /api/health`).
+- **API Resilience & Clean Architecture:** `FluentValidation` for `PromptRequest` (5–1000 characters, at least 3 words), global exception handling via `IExceptionHandler` + standard `ProblemDetails`, `DbContextPool` + global `AsNoTracking`, `Serilog` structured logging, trusted-proxy IP-based Rate Limiting (`429`), and database health / AI configuration checks (`GET /api/health`).
 
 ---
 
@@ -26,9 +26,10 @@
 
 | Layer | Technologies |
 | --- | --- |
-| **Backend** | .NET 11, ASP.NET Core Web API, Entity Framework Core 11, SQL Server, Roslyn, FluentValidation, Serilog |
+| **Backend** | .NET 11 (Clean Architecture: `Domain`, `Application`, `Infrastructure`, `Api`), ASP.NET Core Web API, Entity Framework Core 11 (`DbContextPool`, global `AsNoTracking`), FluentValidation, Serilog, `IExceptionHandler` (`ProblemDetails`), Roslyn (`Microsoft.CodeAnalysis.CSharp.Scripting`), SonarAnalyzer.CSharp, OpenAPI |
 | **Frontend & BFF** | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS, Recharts, Sucrase, Lucide React |
 | **Testing** | xUnit, Moq, Microsoft.EntityFrameworkCore.InMemory |
+| **Infrastructure** | Docker, Docker Compose |
 
 ---
 
@@ -36,14 +37,14 @@
 
 ```text
 Demograph Cube/
-├── backend/                     # .NET 11 backend solution
+├── backend/                     # .NET 11 Clean Architecture solution
 │   ├── DemographCube.slnx       # Solution file
 │   ├── Directory.Build.props    # Build-time SonarAnalyzer.CSharp analysis
 │   ├── Dockerfile               # Multi-project multi-stage build
 │   └── src/
 │       ├── DemographCube.Domain/          # 17 Entity/View models and EntityTypes enum
 │       ├── DemographCube.Application/     # DTOs, interfaces, services, FluentValidation, AiOptions
-│       ├── DemographCube.Infrastructure/  # EF Core DbContext (DbContextPool + NoTracking), RoslynQueryExecutor, OpenAiResponsesClient
+│       ├── DemographCube.Infrastructure/  # TrCubeContext (DbContextPool + NoTracking), RoslynQueryExecutor, OpenAiResponsesClient
 │       └── DemographCube.Api/             # Prompt/Health/Test controllers, GlobalExceptionHandler, Serilog, Program.cs
 ├── frontend/                    # Next.js 16 UI and BFF routes
 │   └── src/
@@ -67,7 +68,7 @@ Demograph Cube/
    Create/update `backend/.env` based on `backend/.env.example`:
    ```env
    FRONTEND_URL=http://localhost:3000
-   ConnectionStrings__DefaultConnection=Server=YOUR_DB_HOST,1433;Database=YOUR_DATABASE;User Id=readonly_user;Password=YOUR_PASSWORD;Encrypt=True;TrustServerCertificate=False;
+   ConnectionStrings__DefaultConnection=Server=YOUR_DB_HOST,1433;Database=TrCube;User Id=trcube_readonly;Password=YOUR_PASSWORD;Encrypt=True;TrustServerCertificate=False;
    AI__ApiKey=sk-...
    AI__BaseUrl=https://api.openai.com/v1/responses
    AI__Model=gpt-5-nano
@@ -116,11 +117,11 @@ The database is not bundled inside a container; the backend connects to your ext
 1. Copy `backend/.env.example` to `backend/.env` and set `AI__ApiKey`, `FRONTEND_URL`, and a least-privilege read-only (`SELECT`-only) `ConnectionStrings__DefaultConnection`:
    - External SQL Server:
      ```env
-     ConnectionStrings__DefaultConnection=Server=YOUR_DB_HOST,1433;Database=YOUR_DATABASE;User Id=readonly_user;Password=YOUR_PASSWORD;Encrypt=True;TrustServerCertificate=False;
+     ConnectionStrings__DefaultConnection=Server=YOUR_DB_HOST,1433;Database=TrCube;User Id=trcube_readonly;Password=YOUR_PASSWORD;Encrypt=True;TrustServerCertificate=False;
      ```
    - Host SQL Server (ensure TCP/IP port `1433` and SQL Server Authentication are enabled):
      ```env
-     ConnectionStrings__DefaultConnection=Server=host.docker.internal,1433;Database=YOUR_DATABASE;User Id=readonly_user;Password=YOUR_PASSWORD;TrustServerCertificate=True;
+     ConnectionStrings__DefaultConnection=Server=host.docker.internal,1433;Database=TrCube;User Id=trcube_readonly;Password=YOUR_PASSWORD;TrustServerCertificate=True;
      ```
 2. Copy `frontend/.env.example` to `frontend/.env.local` and set `AI_API_KEY` and `NEXT_PUBLIC_API_URL`.
 3. Build and start the containers:
