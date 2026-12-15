@@ -16,10 +16,10 @@
 ## Key Features
 
 - **Natural Language → EF Core LINQ Pipeline:** Uses the OpenAI Responses API to first select the most relevant data warehouse table/view (`EntityTypes`), then generate a read-only LINQ query constrained strictly to that schema.
-- **Query Security Auditing & Roslyn Execution:** Generated queries are validated by `QueryAuditingService`, compiled via `CSharpScript` (Roslyn), and cached in `IMemoryCache`.
+- **AST Query Auditing & Read-Only Execution:** Generated queries are validated via a Roslyn C# Syntax Tree (AST) allowlist in `QueryAuditingService`, compiled with `CSharpScript`, and executed with global `AsNoTracking` against a least-privilege read-only database login.
 - **Real-Time Progress Streaming (SSE):** `POST /api/prompt/stream` streams table discovery, query generation, and database execution steps live to the UI.
 - **Smart & Dynamic Visualization:** Time-series datasets render with the built-in `TimeSeriesDashboard` template at zero AI cost; other data shapes use the first 2 sample records to generate a dynamic TSX/Recharts dashboard, safely transpiled and executed in the browser with `Sucrase`.
-- **API Resilience:** `PromptRequest` input validation (2–1000 characters), IP-based Rate Limiting (`429`), and database/AI health checks (`GET /api/health`).
+- **API Resilience & Clean Architecture:** `FluentValidation` for `PromptRequest` (5–1000 characters, at least 3 words), global exception handling via `IExceptionHandler` + standard `ProblemDetails`, `DbContextPool` + global `AsNoTracking`, `Serilog` structured logging, trusted-proxy IP-based Rate Limiting (`429`), and database health / AI configuration checks (`GET /api/health`).
 
 ---
 
@@ -27,7 +27,7 @@
 
 | Layer | Technologies |
 | --- | --- |
-| **Backend** | .NET 11 (`DemographCube.Api`), ASP.NET Core Web API, Entity Framework Core 11 (SQL Server), Roslyn (`Microsoft.CodeAnalysis.CSharp.Scripting`), OpenAPI |
+| **Backend** | .NET 11 (Clean Architecture: `Domain`, `Application`, `Infrastructure`, `Api`), ASP.NET Core Web API, Entity Framework Core 11 (`DbContextPool`, global `AsNoTracking`), FluentValidation, Serilog, `IExceptionHandler` (`ProblemDetails`), Roslyn (`Microsoft.CodeAnalysis.CSharp.Scripting`), SonarAnalyzer.CSharp, OpenAPI |
 | **Frontend & BFF** | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS, Recharts, Sucrase, Lucide React |
 | **Testing** | xUnit, Moq, Microsoft.EntityFrameworkCore.InMemory |
 | **Infrastructure** | Docker, Docker Compose |
@@ -38,12 +38,15 @@
 
 ```text
 Demograph Cube/
-├── backend/                     # .NET 11 Web API
-│   ├── Controllers/             # PromptController, HealthController, TestController
-│   ├── Data/                    # TrCubeContext (EF Core DbContext)
-│   ├── DTOs/                    # EntityTypes, PromptRequest/Response, FindModelResponse
-│   ├── Entities/                # 17 Cube, Dim, Fact, and View models
-│   └── Services/                # OpenAiResponsesClient, FindModel, GenerateQuery, Auditing, MainService
+├── backend/                     # .NET 11 Clean Architecture solution
+│   ├── DemographCube.slnx       # Solution file
+│   ├── Directory.Build.props    # Build-time SonarAnalyzer.CSharp analysis
+│   ├── Dockerfile               # Multi-project multi-stage build
+│   └── src/
+│       ├── DemographCube.Domain/          # 17 Entity/View models and EntityTypes enum
+│       ├── DemographCube.Application/     # DTOs, interfaces, services, FluentValidation, AiOptions
+│       ├── DemographCube.Infrastructure/  # TrCubeContext (DbContextPool + NoTracking), RoslynQueryExecutor, OpenAiResponsesClient
+│       └── DemographCube.Api/             # Prompt/Health/Test controllers, GlobalExceptionHandler, Serilog, Program.cs
 ├── frontend/                    # Next.js 16 UI and BFF routes
 │   └── src/
 │       ├── app/api/             # /api/prompt, /api/prompt/stream, /api/visualize
@@ -53,7 +56,7 @@ Demograph Cube/
 ├── docs/
 │   ├── SRS.md                   # Software Requirements Specification (TR)
 │   └── Architecture.md          # System Architecture, Diagrams & Database Catalog (TR)
-└── docker-compose.yml           # Backend and Frontend orchestration (external MSSQL connection)
+└── docker-compose.yml           # Production Backend & Frontend orchestration (external MSSQL via .env)
 ```
 
 ---
@@ -66,6 +69,7 @@ Demograph Cube/
    Create/update `backend/.env` based on `backend/.env.example`:
    ```env
    FRONTEND_URL=http://localhost:3000
+   ConnectionStrings__DefaultConnection=Server=YOUR_DB_HOST,1433;Database=TrCube;User Id=trcube_readonly;Password=YOUR_PASSWORD;Encrypt=True;TrustServerCertificate=False;
    AI__ApiKey=sk-...
    AI__BaseUrl=https://api.openai.com/v1/responses
    AI__Model=gpt-5-nano
@@ -76,7 +80,7 @@ Demograph Cube/
    RateLimiting__PermitLimit=20
    RateLimiting__WindowSeconds=60
    ```
-   > **Note:** Local development uses `DefaultConnection` in `backend/appsettings.json` (`Server=localhost;Database=TrCube;Trusted_Connection=True;TrustServerCertificate=True;`); real API keys are never committed to the repository.
+   > **Note:** For Docker/Production, set `ConnectionStrings__DefaultConnection` with a least-privilege read-only (`SELECT`-only) SQL login. For local Windows development (`dotnet run`), you may omit it to use `DefaultConnection` in `backend/src/DemographCube.Api/appsettings.json` (`Trusted_Connection=True`). Real API keys and credentials are never committed to the repository.
 
 2. **Frontend (`frontend/.env.local`):**
    Create `frontend/.env.local` based on `frontend/.env.example` (`AI_API_KEY` and `NEXT_PUBLIC_API_URL=http://localhost:5208`).
@@ -87,10 +91,11 @@ Demograph Cube/
 
 ### Option A: Local Development
 
-**Backend:**
+**Backend (from the repository root):**
 ```powershell
-dotnet run --project backend/DemographCube.Api.csproj
+dotnet run --project backend/src/DemographCube.Api/DemographCube.Api.csproj
 ```
+`backend/.env` is resolved automatically whether started from the repository root, `backend/`, or an IDE.
 Default URL: `http://localhost:5208` (OpenAPI JSON: `/openapi/v1.json`, Health: `/api/health`)
 
 **Frontend:**
@@ -101,18 +106,28 @@ npm run dev
 ```
 Open `http://localhost:3000` in your browser.
 
-### Option B: Docker Compose (with Local/External MSSQL)
+### Option B: Docker Compose (Production)
 
-The database is not bundled inside a container; the backend container connects to SQL Server on the host machine via `host.docker.internal`.
+`docker-compose.yml` is configured directly for **Production** (`ASPNETCORE_ENVIRONMENT=Production` on the backend and `NODE_ENV=production` on the frontend):
+- OpenAPI (`/openapi/v1.json`) is **disabled**.
+- `GlobalExceptionHandler` returns generic `ProblemDetails` messages for `500` errors without leaking internal exception details.
+- For `Development` mode (OpenAPI enabled and detailed error messages), run locally using **Option A** (`dotnet run`).
 
-1. Ensure TCP/IP (port `1433`) and SQL Server Authentication are enabled on your host SQL Server.
-2. Update `ConnectionStrings__DefaultConnection` in `docker-compose.yml` (or `DOCKER_DB_CONNECTION` in a root `.env` file) with your SQL credentials:
-   ```text
-   Server=host.docker.internal,1433;Database=TrCube;User Id=sa;Password=YOUR_PASSWORD;TrustServerCertificate=True;
-   ```
+The database is not bundled inside a container; the backend connects to your external (or host) SQL Server using `ConnectionStrings__DefaultConnection` from `backend/.env`.
+
+1. Copy `backend/.env.example` to `backend/.env` and set `AI__ApiKey`, `FRONTEND_URL`, and a least-privilege read-only (`SELECT`-only) `ConnectionStrings__DefaultConnection`:
+   - External SQL Server:
+     ```env
+     ConnectionStrings__DefaultConnection=Server=YOUR_DB_HOST,1433;Database=TrCube;User Id=trcube_readonly;Password=YOUR_PASSWORD;Encrypt=True;TrustServerCertificate=False;
+     ```
+   - Host SQL Server (ensure TCP/IP port `1433` and SQL Server Authentication are enabled):
+     ```env
+     ConnectionStrings__DefaultConnection=Server=host.docker.internal,1433;Database=TrCube;User Id=trcube_readonly;Password=YOUR_PASSWORD;TrustServerCertificate=True;
+     ```
+2. Copy `frontend/.env.example` to `frontend/.env.local` and set `AI_API_KEY` and `NEXT_PUBLIC_API_URL`.
 3. Build and start the containers:
    ```powershell
-   docker compose up --build
+   docker compose up -d --build
    ```
    - Frontend: `http://localhost:3000`
    - Backend API: `http://localhost:5208`
@@ -125,15 +140,18 @@ The database is not bundled inside a container; the backend container connects t
 Backend unit tests live under `tests/` (`xUnit` + `Moq` + `EF Core InMemory`):
 
 ```powershell
-dotnet test tests/DemographCube.Api.Tests.csproj
+dotnet test backend/DemographCube.slnx
 ```
 
-Covered services:
+Covered test suites:
+- `PromptRequestValidatorTests` (FluentValidation blank, 5–1000 character, and minimum 3-word rules)
+- `GlobalExceptionHandlerTests` (`ProblemDetails` / `ValidationProblemDetails` error responses)
 - `QueryAuditingServiceTests` (safe LINQ queries, mutation/DDL/system-call blocking)
 - `OpenAiResponsesClientTests` (auth headers, payload, error codes, envelope parsing)
 - `FindModelServiceTests` (JSON schema parsing, missing/malformed responses, API errors)
 - `GenerateQueryWithAIServiceTests` (schema injection, query parsing, error handling)
-- `MainServiceTests` (pipeline flow, status callback ordering, Roslyn query execution)
+- `MainServiceTests` (pipeline flow, status callback ordering, `NoTracking` Roslyn query execution)
+- `PromptControllerTests` & `ApiPipelineTests` (SSE streaming, CORS, Rate Limiting, `DbContextPool`, and OpenAPI)
 
 ---
 

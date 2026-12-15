@@ -2,52 +2,49 @@
 
 ## 1. Genel Bakış
 
-**Demograph Cube**, doğal Türkçe soruları veritabanı sorgularına dönüştüren ve sonuçları dinamik olarak görselleştiren katmanlı bir istemci–sunucu mimarisine sahiptir. Sistem; kullanıcı arayüzü görevini üstlenen **Next.js** katmanı ve sorgu üretimi, güvenlik denetimi ve EF Core yürütmesini yöneten **ASP.NET Core Web API** katmanından oluşur.
+**Demograph Cube**, doğal Türkçe soruları veritabanı sorgularına dönüştüren ve sonuçları dinamik olarak görselleştiren katmanlı bir istemci–sunucu mimarisine sahiptir. Sistem; kullanıcı arayüzü ve BFF görevini üstlenen **Next.js 16** katmanı ile **Clean Architecture** (`Domain`, `Application`, `Infrastructure`, `Api`) yapısında kurgulanan **ASP.NET Core Web API (.NET 11)** katmanından oluşur.
 
 ---
 
 ## 2. Yüksek Seviyeli Sistem Mimarisi
 
-```flowchart TD
+```mermaid
+flowchart TD
     User["Kullanıcı"]
 
-    subgraph Frontend["Frontend - Next.js / React 19"]
+    subgraph Frontend["Frontend - Next.js 16 / React 19"]
         Input["Doğal Dil İstek Alanı"]
         Renderer["Dinamik Dashboard Renderer"]
         Charts["Grafikler / Tablolar / Dashboard"]
     end
 
-    subgraph Backend["Backend - ASP.NET Core Web API"]
-        Request["Kullanıcı İsteğini Al"]
-
-        AI1["OpenAI - İlgili Tabloyu Belirle"]
+    subgraph Backend["Backend - ASP.NET Core Web API (Clean Architecture)"]
+        Pipeline["Middleware: ExceptionHandler + Serilog + CORS + RateLimiter"]
+        Validation["FluentValidation (5-1000 karakter, >= 3 kelime)"]
+        AI1["FindModelService - Tablo Seçimi"]
         CheckTable{"Tablo Bulundu mu?"}
         NotFound["Tablo Bulunamadı Yanıtı"]
-
-        AI2["OpenAI - EF Core LINQ Sorgusu Üret"]
-
-        Security["Sorgu Güvenlik Analizi"]
-        CheckSecurity{"Sorgu Güvenli mi?"}
+        AI2["GenerateQueryWithAIService - LINQ Üretimi"]
+        Security["QueryAuditingService (Roslyn AST Allowlist)"]
+        CheckSecurity{"AST İzinli mi?"}
         Reject["Sorguyu Reddet"]
-
-        Roslyn["Roslyn - Runtime C# Derleme"]
-        Execute["EF Core ile Sorguyu Çalıştır"]
-        JSON["Sonucu JSON Formatına Dönüştür"]
+        Execute["RoslynQueryExecutor + DbContextPool (NoTracking)"]
+        JSON["JSON / SSE Yanıt"]
     end
 
-    subgraph Database["SQL Server"]
+    subgraph Database["SQL Server (Salt-Okunur Kullanıcı)"]
         DB["TrCube Veri Ambarı"]
     end
 
-    subgraph FrontendAI["Frontend AI İşlemleri"]
-        AI3["OpenAI - JSON Verisini Analiz Et"]
-        TSX["Grafik / Dashboard TSX Kodu Üret"]
+    subgraph FrontendAI["Frontend BFF (/api/visualize)"]
+        AI3["Örnek Veri Analizi (max 2 kayıt)"]
+        TSX["TimeSeriesDashboard veya AI TSX Üretimi"]
     end
 
     User --> Input
-    Input -->|"Doğal Dil İsteği"| Request
-
-    Request --> AI1
+    Input -->|"Doğal Dil İsteği"| Pipeline
+    Pipeline --> Validation
+    Validation --> AI1
     AI1 --> CheckTable
 
     CheckTable -->|"Hayır"| NotFound
@@ -57,14 +54,13 @@
     Security --> CheckSecurity
 
     CheckSecurity -->|"Hayır"| Reject
-    CheckSecurity -->|"Evet"| Roslyn
+    CheckSecurity -->|"Evet"| Execute
 
-    Roslyn --> Execute
     Execute --> DB
     DB --> Execute
     Execute --> JSON
 
-    JSON -->|"JSON Response"| AI3
+    JSON -->|"JSON / SSE Response"| AI3
     AI3 --> TSX
     TSX --> Renderer
     Renderer --> Charts
@@ -83,16 +79,21 @@ sequenceDiagram
     actor U as Kullanıcı
     participant UI as GeminiChatWorkspace
     participant BFF as Next.js BFF (/api/prompt/stream & /api/visualize)
+    participant MW as Middleware (ExceptionHandler, Serilog, CORS, RateLimiter)
     participant API as PromptController (.NET 11)
-    participant MS as MainService
+    participant VAL as PromptRequestValidator (FluentValidation)
+    participant MS as MainService (Application)
     participant FM as FindModelService
     participant GQ as GenerateQueryWithAIService
-    participant QA as QueryAuditingService
-    participant DB as SQL Server (TrCubeContext)
+    participant QA as QueryAuditingService (AST Allowlist)
+    participant EX as RoslynQueryExecutor (Infrastructure)
+    participant DB as SQL Server (TrCubeContext Pool + NoTracking)
 
     U->>UI: Türkçe soru gönderir
     UI->>BFF: POST /api/prompt/stream
-    BFF->>API: POST /api/prompt/stream (Rate Limit + Validation)
+    BFF->>MW: POST /api/prompt/stream
+    MW->>API: Rate Limit & CORS onaylandı
+    API->>VAL: ValidateAsync(PromptRequest)
     API->>MS: ProcessPromptAsync(prompt, onStatus)
     MS-->>API: status: finding_model
     API-->>BFF: SSE event: status
@@ -106,9 +107,10 @@ sequenceDiagram
     MS-->>API: PromptResponse (GeneratedQuery)
     API-->>BFF: status: running_query
     API->>MS: RunTheQueryAsync(generatedQuery)
-    MS->>DB: Roslyn CSharpScript + IMemoryCache ile LINQ yürütme
-    DB-->>MS: Sonuç kayıtları
-    MS-->>API: List<object>
+    MS->>EX: ExecuteAsync(generatedQuery)
+    EX->>DB: Roslyn EvaluateAsync (DbContextPool + NoTracking, Timeout 30s)
+    DB-->>EX: Sonuç kayıtları
+    EX-->>API: List<object>
     API-->>BFF: SSE event: result (data)
     BFF-->>UI: SSE event: result
     UI->>UI: extractJsonSample(data) (en fazla 2 örnek)
@@ -125,10 +127,11 @@ sequenceDiagram
 
 ## 4. Veritabanı ve Veri Ambarı Tasarımı (`TrCube`)
 
-`TrCubeContext`, 17 veritabanı nesnesini (10 özet küp, 4 görünüm, 2 boyut tablosu ve 1 olgu tablosu) EF Core `NoTracking` varsayılanıyla eşler.
-Hiçbir bağlantı INSERT, UPDATE, DELETE, MERGE, TRUNCATE, ALTER veya DROP işlemi yapamaz.
-Çünkü kod tarafına ek olarak database tarafında da bu işlemler engellendi.
-
+`TrCubeContext` (`DemographCube.Infrastructure`), 17 veritabanı nesnesini (10 özet küp, 4 görünüm, 2 boyut tablosu ve 1 olgu tablosu) şu ayarlarla eşler:
+- **`AddDbContextPool<TrCubeContext>(poolSize: 128)`** ile bağlam havuzlaması.
+- **Global `QueryTrackingBehavior.NoTracking`** ile tüm sorgularda `ChangeTracker` yükünün sıfırlanması.
+- **`CommandTimeout(30)`** ile uzun süren sorguların sınırlandırılması.
+- Veritabanı tarafında yalnızca ilgili 17 tablo/görünüm üzerinde `SELECT` yetkisine sahip en az yetkili salt-okunur SQL kullanıcısı (`trcube_readonly`) kullanılması önerilir.
 
 ### 4.1 Entity ve View Kataloğu
 
@@ -156,19 +159,35 @@ Hiçbir bağlantı INSERT, UPDATE, DELETE, MERGE, TRUNCATE, ALTER veya DROP işl
 
 ## 5. Bileşen Tasarımı
 
-### 5.1 Backend (`backend/`)
-- **`Controllers/PromptController.cs`**: `POST /api/prompt` ve `POST /api/prompt/stream` uç noktalarını sunar; `PromptRequest` doğrulaması ve `prompt-policy` rate limit uygular.
-- **`Controllers/HealthController.cs`**: `GET /api/health` üzerinde `TrCubeContext.Database.CanConnectAsync` ve `AI:ApiKey` yapılandırmasını kontrol ederek `Healthy` / `Degraded` (`200`) veya `Unhealthy` (`503`) döner.
-- **`Services/OpenAiResponsesClient.cs`**: `FindModelService` ve `GenerateQueryWithAIService` tarafından paylaşılan OpenAI Responses API HTTP ve JSON çıktı ayrıştırma istemcisi (`IOpenAiResponsesClient`).
-- **`Services/FindModelService.cs`**: Kullanıcı sorusuna en uygun `EntityTypes` değerini strict JSON schema ile seçer.
-- **`Services/GenerateQueryWithAIService.cs`**: Seçilen varlığın reflection ile çıkarılmış kolon şemasını kullanarak salt-okunur EF Core LINQ sorgusu üretir.
-- **`Services/QueryAuditingService.cs`**: Mutasyon, ham SQL, DDL ve tehlikeli sistem/dosya kalıplarını regex ile reddeder.
-- **`Services/MainService.cs`**: Tüm akışı koordine eder; sorguları Roslyn (`CSharpScript`) ile derler, `IMemoryCache` içinde 30 dk kayan süreyle önbelleğe alır ve yürütür.
+### 5.1 Backend (`backend/src/` — Clean Architecture)
+
+- **`DemographCube.Domain`** *(sıfır harici NuGet bağımlılığı)*:
+  - `Entities/`: 17 veri ambarı entity/view modeli.
+  - `Enums/EntityTypes.cs`: İzinli tablo/görünüm kataloğu.
+- **`DemographCube.Application`** *(saf iş mantığı ve sözleşmeler)*:
+  - `DTOs/`: `PromptRequest` (`MinPromptLength = 5`, `MaxPromptLength = 1000`, `MinWordCount = 3`), `PromptResponse`, `FindModelResponse`, `OpenAiResponsesRequest`.
+  - `Validators/PromptRequestValidator.cs`: `FluentValidation` kuralları (boşluk, 5–1000 karakter, `Split` ile en az 3 kelime).
+  - `Options/AiOptions.cs`: Tip güvenli `IOptions<AiOptions>` yapılandırması.
+  - `Interfaces/`: `IMainService`, `IFindModelService`, `IGenerateQueryWithAIService`, `IQueryAuditingService`, `IOpenAiResponsesClient`, `IQueryExecutor`, `IDatabaseHealthChecker`.
+  - `Services/`: `FindModelService`, `GenerateQueryWithAIService` ve akışı koordine eden `MainService`.
+- **`DemographCube.Infrastructure`** *(veritabanı, Roslyn ve dış HTTP adaptörleri)*:
+  - `Persistence/TrCubeContext.cs`: `AddDbContextPool` + global `NoTracking` + `CommandTimeout(30)` ile EF Core bağlamı.
+  - `Persistence/QueryAuditingService.cs`: Regex yerine Roslyn `CSharpSyntaxTree.ParseText` (AST) tabanlı pozitif izin listesi (allowlist) denetleyicisi.
+  - `Persistence/RoslynQueryExecutor.cs`: Denetimi geçen LINQ sorgusunu `CSharpScript.EvaluateAsync` ile çalıştırır (sınırsız bellek tutmamak için `IMemoryCache` kullanmaz).
+  - `Persistence/DatabaseHealthChecker.cs`: SQL Server bağlantı kontrolü (`CanConnectAsync`).
+  - `AI/OpenAiResponsesClient.cs`: OpenAI Responses API için typed `HttpClient` istemcisi.
+- **`DemographCube.Api`** *(ince sunum katmanı)*:
+  - `Controllers/PromptController.cs`: `POST /api/prompt` (`ValidateAndThrowAsync`) ve `POST /api/prompt/stream` (SSE) uç noktaları.
+  - `Controllers/HealthController.cs`: `GET /api/health` uç noktası (`200` / `503`).
+  - `Controllers/TestController.cs`: Varsayılan sorgu test uç noktası (`IMainService` + `IValidator<PromptRequest>`).
+  - `ExceptionHandling/GlobalExceptionHandler.cs`: `IExceptionHandler` implementasyonu; `ValidationException` (`400`), `OperationCanceledException` (`499`), `HttpRequestException` (`502`), `TimeoutException` (`504`) ve diğer hatalar (`500`) için standart `ProblemDetails` + `traceId` döner.
+  - `Program.cs`: `Serilog` (`Console` + günlük dosya sink + `UseSerilogRequestLogging`), `ProblemDetails`, `RateLimiting` (`429 ProblemDetails`), CORS ve OpenAPI kaydı.
+- **Statik Analiz & CI**: `backend/Directory.Build.props` ile tüm projelerde `SonarAnalyzer.CSharp` aktiftir; `.github/workflows/ci.yml` üzerinde otomatik derleme ve test çalışır.
 
 ### 5.2 Frontend (`frontend/src/`)
-- **`app/api/prompt/route.ts` & `stream/route.ts`**: Next.js sunucu tarafı BFF proxy'leri; `BACKEND_API_URL` (Docker içinde `http://backend:8080`, yerelde `http://localhost:5208`) üzerinden backend'e bağlanır ve localhost geliştirme self-signed TLS yönlendirmelerini yönetir.
+- **`app/api/prompt/route.ts` & `stream/route.ts`**: Next.js sunucu tarafı BFF proxy'leri; `BACKEND_API_URL` üzerinden backend'e bağlanır ve standart `ProblemDetails` (`errors`, `detail`, `title`) hata yanıtlarını normalize eder.
 - **`app/api/visualize/route.ts`**: Gelen veriyi `extractJsonSample` ile en fazla 2 örneğe indirger; zaman serisi şemasında `TimeSeriesDashboard` döner, aksi halde AI'dan TSX kodu üretip `Sucrase` ile sözdizimi doğrulaması yapar.
-- **`lib/dynamicDashboard.ts`**: Üretilen TSX kodunu tarayıcıda `Sucrase` ile transpile eder; `eval`/`new Function` çağrılarını yasaklar, yalnızca `react`, `recharts`, `lucide-react`, `TimeSeriesDashboard` ve `TrendComposedChart` modüllerine izin verir, ağ/depolama globallerini gölgeler.
+- **`lib/dynamicDashboard.ts`**: Üretilen TSX kodunu tarayıcıda `Sucrase` ile transpile eder; `eval`/`new Function` çağrılarını yasaklar, yalnızca izinli modüllere erişim verir ve ağ/depolama globallerini gölgeler.
 - **`components/DynamicDashboardRenderer.tsx`**: `DashboardErrorBoundary` ve tam ekran görünüm desteği ile derlenmiş dashboard'u render eder.
 - **`components/GeminiChatWorkspace.tsx`**: Sohbet oturumlarını (`localStorage`), örnek soru akışını, SSE ilerleme durumlarını ve tema tercihini yönetir.
 
@@ -176,6 +195,7 @@ Hiçbir bağlantı INSERT, UPDATE, DELETE, MERGE, TRUNCATE, ALTER veya DROP işl
 
 ## 6. Mimari Karar Kayıtları (ADR)
 
-- **ADR-01 — Ham SQL Yerine EF Core LINQ + Roslyn Kullanımı:** Modelin veritabanına doğrudan ham SQL göndermesi yerine strongly-typed `TrCubeContext` varlıkları üzerinden LINQ üretilmesi, kolon/tip uyuşmazlıklarını derleme aşamasında yakalamayı ve `QueryAuditingService` + `QueryScriptGlobals` ile salt-okunur yürütme sınırını korumayı sağlar.
+- **ADR-01 — EF Core LINQ + Roslyn AST Allowlist ve Güvenlik Sınırları:** Ham SQL yerine strongly-typed `TrCubeContext` üzerinde LINQ üretilmesi kolon/tip uyumsuzluklarını azaltır. Regex kara listesi yerine `QueryAuditingService` içinde Roslyn `CSharpSyntaxTree` tabanlı pozitif izin listesi (allowlist) kullanılarak tekil `await _context.<İzinli17Tablo>...` ifadesi, izinli LINQ metotları ve izinli kök tanımlayıcılar dışındaki yapılar reddedilir. Dinamik kod derleme doğası gereği tek başına tam süreç sandbox'ı kabul edilmediğinden, veritabanı katmanında en az yetkili salt-okunur SQL kullanıcısı (`trcube_readonly`) ve `CommandTimeout(30)` ile derinlemesine savunma uygulanır; ileride dinamik derlemeyi tamamen kaldırmak için yapılandırılmış sorgu JSON'una (`QuerySpec`) geçiş yapılabilir.
 - **ADR-02 — İki Aşamalı AI Sorgu Hattı (`FindModel` → `GenerateQuery`):** 17 tablonun tamamının şemasını tek prompt'a koymak yerine önce hafif bir modelle (`AI:FindModel`) tekil tablo seçilip ardından yalnızca o tablonun şemasının gönderilmesi token maliyetini ve şema halüsinasyonunu azaltır.
-- **ADR-03 — Görselleştirmede İlk 2 Örnek ve 0-Token Zaman Serisi Kestirmesi:** Büyük veri setlerinin tamamını AI'a göndermek yerine yalnızca ilk 2 örneğin iletilmesi gizliliği ve maliyeti korur; zaman serisi yapısındaki verilerde (`detectTimeSeriesSchema`) AI çağrısı yapılmadan doğrudan `TimeSeriesDashboard` bileşeni dönülür. Bu da AI çağrısı için tasarruf demek.
+- **ADR-03 — Görselleştirmede İlk 2 Örnek ve 0-Token Zaman Serisi Kestirmesi:** Büyük veri setlerinin tamamını AI'a göndermek yerine yalnızca ilk 2 örneğin iletilmesi gizliliği ve maliyeti korur; zaman serisi yapısındaki verilerde (`detectTimeSeriesSchema`) AI çağrısı yapılmadan doğrudan `TimeSeriesDashboard` bileşeni dönülür.
+- **ADR-04 — Sade Clean Architecture (Aşırı Soyutlamadan Kaçınma):** MediatR, AutoMapper veya generic repository katmanları eklenmeden; tek yönlü bağımlılık (`Api` → `Application` ← `Infrastructure` → `Domain`), `DbContextPool` + global `NoTracking`, `FluentValidation`, `IExceptionHandler` (`ProblemDetails`) ve `Serilog` ile okunabilir ve bakımı kolay bir yapı tercih edilmiştir.
