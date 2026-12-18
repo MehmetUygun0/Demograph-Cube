@@ -62,7 +62,24 @@ Demograph Cube/
 
 ## Setup & Configuration
 
-### 1. Environment Variables
+### 1. Database Setup
+
+Download the anonymized SQL Server database backup (**~1.76 GB**) from GitHub Releases:
+
+- **Direct Download:** [Download Database Backup (`db-v1.0`)](https://github.com/MehmetUygun0/Demograph-Cube/releases/download/db-v1.0/TrCube.bak)
+- **Release Page:** [GitHub Releases — `db-v1.0`](https://github.com/MehmetUygun0/Demograph-Cube/releases/tag/db-v1.0)
+
+Restore the downloaded `.bak` file into your Microsoft SQL Server instance:
+- **With SSMS:** Right-click *Databases* → **Restore Database...** → *Device* → select the downloaded `.bak` file → click **OK**.
+- **With T-SQL:**
+  ```sql
+  RESTORE DATABASE TrCube
+  FROM DISK = N'C:\path\to\TrCube.bak'
+  WITH RECOVERY;
+  ```
+  *(Note: If your SQL Server data directory differs, inspect logical file names with `RESTORE FILELISTONLY FROM DISK = N'C:\path\to\TrCube.bak'` and pass `WITH MOVE`.)*
+
+### 2. Environment Variables
 
 1. **Backend (`backend/.env`):**
    Create/update `backend/.env` based on `backend/.env.example`:
