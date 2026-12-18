@@ -63,7 +63,24 @@ Demograph Cube/
 
 ## Kurulum ve Yapılandırma
 
-### 1. Ortam Değişkenleri
+### 1. Veritabanı Kurulumu
+
+Anonimleştirilmiş SQL Server veritabanı yedeğini (**~1,76 GB**) GitHub Releases üzerinden doğrudan indirebilirsiniz:
+
+- **Doğrudan İndirme:** [Veritabanı Yedeğini İndir (`db-v1.0`)](https://github.com/MehmetUygun0/Demograph-Cube/releases/download/db-v1.0/TrCube.bak)
+- **Release Sayfası:** [GitHub Releases — `db-v1.0`](https://github.com/MehmetUygun0/Demograph-Cube/releases/tag/db-v1.0)
+
+İndirdiğiniz `.bak` dosyasını Microsoft SQL Server üzerine geri yükleyin:
+- **SSMS ile:** *Databases* → sağ tık → **Restore Database...** → *Device* → indirdiğiniz `.bak` dosyasını seçip **OK** ile geri yükleyin.
+- **T-SQL ile:**
+  ```sql
+  RESTORE DATABASE TrCube
+  FROM DISK = N'C:\path\to\TrCube.bak'
+  WITH RECOVERY;
+  ```
+  *(Not: SQL Server veri klasörünüz farklıysa önce `RESTORE FILELISTONLY FROM DISK = N'C:\path\to\TrCube.bak'` ile mantıksal adları görüp `WITH MOVE` ekleyebilirsiniz.)*
+
+### 2. Ortam Değişkenleri
 
 1. **Backend (`backend/.env`):**
    `backend/.env.example` dosyasını referans alarak `backend/.env` dosyasını oluşturun/güncelleyin:
