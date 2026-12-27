@@ -337,9 +337,9 @@ function readVisualizeAiConfig(): VisualizeAiConfig | null {
   return {
     apiKey,
     baseUrl: process.env.AI_BASE_URL || "https://api.openai.com/v1/responses",
-    primaryModel: process.env.AI_MODEL || "gpt-5-mini",
+    primaryModel: process.env.AI_MODEL || "gpt-5.4-mini",
     fallbackModel: process.env.AI_FALLBACK_MODEL || "gpt-4.1-mini",
-    reasoningEffort: process.env.AI_REASONING_EFFORT || "minimal",
+    reasoningEffort: process.env.AI_REASONING_EFFORT || "low",
     maxOutputTokens: Math.max(Number(process.env.AI_MAX_OUTPUT_TOKENS || "8192"), 4096),
   };
 }
