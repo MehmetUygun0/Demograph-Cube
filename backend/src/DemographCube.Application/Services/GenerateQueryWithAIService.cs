@@ -85,8 +85,8 @@ public sealed class GenerateQueryWithAIService : IGenerateQueryWithAIService
             return string.Empty;
         }
 
-        var model = string.IsNullOrWhiteSpace(_aiOptions.Model) ? "gpt-5-nano" : _aiOptions.Model;
-        var reasoningEffort = string.IsNullOrWhiteSpace(_aiOptions.ReasoningEffort) ? "low" : _aiOptions.ReasoningEffort;
+        var model = string.IsNullOrWhiteSpace(_aiOptions.Model) ? "gpt-5.4-nano" : _aiOptions.Model;
+        var reasoningEffort = string.IsNullOrWhiteSpace(_aiOptions.ReasoningEffort) ? "medium" : _aiOptions.ReasoningEffort;
         var serviceTier = string.IsNullOrWhiteSpace(_aiOptions.ServiceTier) ? "fast" : _aiOptions.ServiceTier;
         var maxOutputTokens = _aiOptions.MaxOutputTokens > 0 ? _aiOptions.MaxOutputTokens : 2500;
         var instructions = $"{BasePrompt}{columnsText}";

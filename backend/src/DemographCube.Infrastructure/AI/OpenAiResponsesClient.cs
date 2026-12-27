@@ -48,9 +48,18 @@ public sealed class OpenAiResponsesClient : IOpenAiResponsesClient
         httpRequest.Content = JsonContent.Create(payload);
 
         using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
-        response.EnsureSuccessStatusCode();
-
         var rawJson = await response.Content.ReadAsStringAsync(cancellationToken);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            _logger.LogWarning(
+                "OpenAI isteği başarısız oldu. Model={Model}, Schema={SchemaName}, StatusCode={StatusCode}, ErrorBody={ErrorBody}",
+                request.Model,
+                request.SchemaName,
+                (int)response.StatusCode,
+                rawJson);
+            response.EnsureSuccessStatusCode();
+        }
 
         _logger.LogInformation(
             "OpenAI yanıtı alındı. Model={Model}, Schema={SchemaName}, StatusCode={StatusCode}, ElapsedMs={ElapsedMs}",
