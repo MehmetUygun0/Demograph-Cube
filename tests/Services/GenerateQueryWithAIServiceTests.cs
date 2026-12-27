@@ -17,8 +17,8 @@ public class GenerateQueryWithAIServiceTests
         {
             ApiKey = "test-key",
             BaseUrl = "https://mock.openai.local/v1/responses",
-            Model = "gpt-5-nano",
-            ReasoningEffort = "low",
+            Model = "gpt-5.4-nano",
+            ReasoningEffort = "medium",
             ServiceTier = "fast",
             MaxOutputTokens = 2500
         });

@@ -88,9 +88,9 @@ Restore the downloaded `.bak` file into your Microsoft SQL Server instance:
    ConnectionStrings__DefaultConnection=Server=YOUR_DB_HOST,1433;Database=TrCube;User Id=trcube_readonly;Password=YOUR_PASSWORD;Encrypt=True;TrustServerCertificate=False;
    AI__ApiKey=sk-...
    AI__BaseUrl=https://api.openai.com/v1/responses
-   AI__Model=gpt-5-nano
+   AI__Model=gpt-5.4-nano
    AI__FindModel=gpt-4.1-mini
-   AI__ReasoningEffort=low
+   AI__ReasoningEffort=medium
    AI__ServiceTier=fast
    AI__MaxOutputTokens=2500
    RateLimiting__PermitLimit=20

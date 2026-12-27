@@ -6,9 +6,9 @@ public sealed class AiOptions
 
     public string ApiKey { get; set; } = string.Empty;
     public string BaseUrl { get; set; } = "https://api.openai.com/v1/responses";
-    public string Model { get; set; } = "gpt-5-nano";
+    public string Model { get; set; } = "gpt-5.4-nano";
     public string FindModel { get; set; } = "gpt-4.1-mini";
-    public string ReasoningEffort { get; set; } = "low";
+    public string ReasoningEffort { get; set; } = "medium";
     public string ServiceTier { get; set; } = "fast";
     public int MaxOutputTokens { get; set; } = 2500;
 }

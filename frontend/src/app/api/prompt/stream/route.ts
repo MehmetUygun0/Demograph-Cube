@@ -151,7 +151,10 @@ export async function POST(request: NextRequest) {
         });
         backendRes.on("end", () => controller.close());
         backendRes.on("error", (err) => {
-          const msg = err instanceof Error ? err.message : "Akış hatası oluştu.";
+          const msg =
+            err instanceof Error && err.message.trim()
+              ? err.message
+              : "Akış hatası oluştu.";
           controller.enqueue(
             encoder.encode(
               `event: result\ndata: ${JSON.stringify({ success: false, message: msg })}\n\n`
@@ -161,7 +164,9 @@ export async function POST(request: NextRequest) {
         });
       } catch (err) {
         const msg =
-          err instanceof Error ? err.message : "Sunucuya bağlanılamadı.";
+          err instanceof Error && err.message.trim()
+            ? err.message
+            : `Sunucuya bağlanılamadı (${targetUrl}).`;
         controller.enqueue(
           encoder.encode(
             `event: result\ndata: ${JSON.stringify({ success: false, message: msg })}\n\n`
